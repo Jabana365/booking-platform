@@ -162,6 +162,7 @@ model Booking {
 
   @@unique([tenantId, reference])
   @@index([tenantId, status, createdAt])
+  @@index([tenantId, createdAt])
   @@index([tenantId, slotId])
 }
 
@@ -182,6 +183,7 @@ model Inquiry {
   package Package? @relation(fields: [tenantId, packageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([tenantId, status, createdAt])
+  @@index([tenantId, createdAt])
 }
 
 // Append-only. No foreign key on the actor, so users stay deletable. Never put customer PII in metadata.

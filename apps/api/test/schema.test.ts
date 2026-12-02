@@ -64,6 +64,18 @@ describe('database schema', () => {
     );
   });
 
+  it('rejects a package slug that would not survive in an address', async () => {
+    await expect(createPackage(prisma, a.tenant.id, 'Bad Slug')).rejects.toThrow(
+      /Package_slug_format/,
+    );
+  });
+
+  it('rejects a negative booking total', async () => {
+    await expect(
+      prisma.booking.create({ data: { ...booking(a.tenant.id, a.slot.id), totalCents: -1 } }),
+    ).rejects.toThrow(/Booking_total_not_negative/);
+  });
+
   it("rejects a slot that points at another tenant's package", async () => {
     await expect(createSlot(prisma, a.tenant.id, b.pkg.id)).rejects.toThrow(/foreign key/i);
   });
