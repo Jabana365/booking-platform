@@ -1,0 +1,14 @@
+.git
+.claude
+.superpowers
+.env
+.env.*
+**/node_modules
+**/dist
+**/.next
+**/src/generated
+**/next-env.d.ts
+**/*.tsbuildinfo
+**/*.log
+coverage
+docs

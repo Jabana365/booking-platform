@@ -44,7 +44,7 @@ Check `stack-map.md` and existing modules before creating new files.
 
 Planned — these scripts are created in Phase 1 step 1 (monorepo bootstrap).
 ```bash
-pnpm dev            # web + api dev servers (needs local Postgres + Redis: docker compose up -d db redis)
+pnpm dev            # web + api dev servers (needs Postgres + Redis: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db redis)
 pnpm build          # production build of all workspaces
 pnpm test           # Vitest (unit + integration)
 pnpm typecheck      # tsc --noEmit in every workspace

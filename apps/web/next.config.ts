@@ -6,6 +6,8 @@ const config: NextConfig = {
   // The workspace root, so the standalone bundle includes dependencies hoisted above apps/web.
   outputFileTracingRoot: path.join(import.meta.dirname, '../..'),
   poweredByHeader: false,
+  // Caddy compresses. Doing it here too would spend CPU in the busiest process.
+  compress: false,
   // Otherwise `next dev` writes its own agent instruction file into the repository.
   agentRules: false,
 };

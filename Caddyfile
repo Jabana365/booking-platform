@@ -1,0 +1,23 @@
+# One origin for web and API, so SameSite=Strict cookies work. SITE_ADDRESS is the public domain
+# (Caddy then provisions HTTPS) or http://localhost for local runs.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# The prefix is kept: the API declares its routes under /api.
+	handle /api/* {
+		reverse_proxy api:4000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
