@@ -7,6 +7,7 @@ import { createAuthService } from './modules/auth/service.js';
 import { packageRoutes } from './modules/packages/controller.js';
 import { slotRoutes } from './modules/slots/controller.js';
 import { staffRoutes } from './modules/staff/controller.js';
+import { storefrontRoutes } from './modules/storefront/controller.js';
 import { tenantRoutes } from './modules/tenants/controller.js';
 import { registerAuth } from './plugins/auth.js';
 import { registerErrorHandlers } from './plugins/errors.js';
@@ -43,6 +44,7 @@ export async function buildApp({
   await app.register(staffRoutes, { prefix: '/api', prisma });
   await app.register(packageRoutes, { prefix: '/api', prisma });
   await app.register(slotRoutes, { prefix: '/api', prisma });
+  await app.register(storefrontRoutes, { prefix: '/api', prisma });
 
   return app;
 }

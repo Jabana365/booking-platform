@@ -83,6 +83,15 @@ export function requireRole(...roles: Role[]) {
   };
 }
 
+// For a tenant found by its public slug. The value is checked at run time: Prisma drops a filter
+// whose value is undefined, which would open every tenant's rows.
+export function publicScope(tenantId: string | null | undefined): TenantScope {
+  if (typeof tenantId !== 'string' || tenantId === '') {
+    throw new Error('A public scope needs a tenant');
+  }
+  return { tenantId };
+}
+
 export const memberOnly = [requireAuth, requireRole('TENANT_OWNER', 'TENANT_STAFF')];
 export const ownerOnly = [requireAuth, requireRole('TENANT_OWNER')];
 

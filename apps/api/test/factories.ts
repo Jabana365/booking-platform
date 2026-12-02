@@ -21,9 +21,21 @@ export function createUser(
   return prisma.user.create({ data: { tenantId, role, passwordHash, email, name: 'U' } });
 }
 
-export function createPackage(prisma: PrismaClient, tenantId: string, slug = `p-${randomUUID()}`) {
+export function createPackage(
+  prisma: PrismaClient,
+  tenantId: string,
+  slug = `p-${randomUUID()}`.slice(0, 48),
+  isPublished = false,
+) {
   return prisma.package.create({
-    data: { tenantId, slug, title: 'Desert tour', description: 'Half day', priceCents: 5000 },
+    data: {
+      tenantId,
+      slug,
+      title: 'Desert tour',
+      description: 'Half day',
+      priceCents: 5000,
+      isPublished,
+    },
   });
 }
 
