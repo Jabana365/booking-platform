@@ -61,3 +61,28 @@
 **Root cause:** Native module built or installed for a different libc/architecture than the runtime image (Alpine/musl vs glibc, or builder vs runtime stage).
 **Fix:** Use the same Debian-slim base in builder and runtime; install production deps in the final image; don't copy `node_modules` across different architectures.
 **Prevention:** CI builds the production image and runs a hash/verify smoke test.
+
+## [2026-12-02] Graceful shutdown took 70 s with one request in flight
+**Symptom:** `app.close()` did not resolve for the 72 s keep-alive timeout; Docker would have killed the process first.
+**Root cause:** Node's `server.close()` only drops connections that are idle when it is called. A request finishing afterwards leaves an idle keep-alive connection open.
+**Fix:** Sweep `server.closeIdleConnections()` while closing (`apps/api/src/shutdown.ts`).
+**Prevention:** Keep the in-flight shutdown test; test shutdown with a real socket, not `inject()`.
+
+## [2026-12-02] Caddy's zstd never applied to pages
+**Symptom:** Responses through Caddy were gzip although the client offered zstd.
+**Root cause:** The Next standalone server compresses by default, and Caddy passes encoded responses through.
+**Fix:** `compress: false` in `apps/web/next.config.ts`.
+**Prevention:** Check `content-encoding` through the proxy, not just that a response is compressed.
+
+## [2026-12-02] pnpm refuses new dependencies with build scripts
+**Symptom:** `ERR_PNPM_IGNORED_BUILDS` when adding a package.
+**Root cause:** pnpm blocks install scripts unless the package is listed.
+**Fix:** Add it to `allowBuilds` in `pnpm-workspace.yaml` after checking what the script does.
+**Prevention:** Review each new entry in code review.
+
+## [2026-12-02] Bash guard hook blocks commands that only mention blocked commands
+**Symptom:** Writing a Dockerfile or docs through a shell heredoc is blocked.
+**Root cause:** The hook matches text anywhere in the command, including file content.
+**Fix:** Write such files with the file editing tools.
+**Prevention:** Do not weaken the hook for this.
+

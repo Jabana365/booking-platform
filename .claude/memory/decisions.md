@@ -131,3 +131,38 @@
 **Alternatives considered:** Local merge only (no per-phase page on GitHub); squash merge (loses the step-by-step history).
 **Trade-offs accepted:** One extra step on GitHub per phase.
 **Revisit when:** The repo moves off GitHub.
+
+## [2026-12-02] Node 26 and TypeScript 6.0.3
+**Context:** Bootstrap. Node 26 became Active LTS in 2026-10; TypeScript's `latest` tag is 7.x.
+**Choice:** Node 26.14.0 in `.nvmrc` and images; TypeScript pinned to 6.0.3; pnpm 12.25.1.
+**Alternatives considered:** Node 24 (already in maintenance); TypeScript 7 (`typescript-eslint` requires < 6.1).
+**Trade-offs accepted:** A later TypeScript major upgrade.
+**Revisit when:** `typescript-eslint` supports TypeScript 7.
+
+## [2026-12-02] The /api prefix is part of the API's routes
+**Context:** Caddy serves web and API on one origin.
+**Choice:** Fastify declares routes under `/api` and Caddy forwards without rewriting, so public URLs, logs and cookie paths match. Health endpoints are `/api/health` and `/api/ready`.
+**Alternatives considered:** Stripping the prefix in Caddy (the API would need to know its external paths for cookies).
+**Trade-offs accepted:** `/api/*` never reaches Next, so the web revalidation route is reachable only inside the Docker network (intended).
+**Revisit when:** the API moves to its own hostname.
+
+## [2026-12-02] Database-level tenant and integrity guarantees
+**Context:** Tenant isolation is enforced in repositories; a bug there should not be able to corrupt data.
+**Choice:** Composite `(tenantId, id)` foreign keys between tenant-owned tables; CHECK constraints for slot capacity, role/tenant pairing, positive party size, non-negative price, and customer fields being present unless anonymized. All timestamps are `timestamptz`.
+**Alternatives considered:** Single-column foreign keys with application checks only.
+**Trade-offs accepted:** CHECK constraints live in migration SQL, which Prisma's schema does not show. Composite foreign keys do not restrict reads; RLS is still Phase 3.
+**Revisit when:** Prisma can express CHECK constraints.
+
+## [2026-12-02] Redis without persistence
+**Context:** Redis holds only cache, rate-limit counters and idempotency keys.
+**Choice:** `--save "" --appendonly no`.
+**Alternatives considered:** AOF (disk writes on a small box).
+**Trade-offs accepted:** A Redis restart resets rate limits and forgets idempotency keys.
+**Revisit when:** idempotency has to survive restarts (check in plan 4 and before payments).
+
+## [2026-12-02] Compression in Caddy only; ESLint composed by hand; CI on GitHub Actions
+**Context:** Next compresses by default, so Caddy never applied zstd. `eslint-config-next` depends on a React plugin without ESLint 10 support. The concurrency test and image build must run on every change.
+**Choice:** Next `compress: false`; flat config using `@next/eslint-plugin-next` and `eslint-plugin-react-hooks`; CI runs all checks and starts the built stack.
+**Alternatives considered:** ESLint 9 with `eslint-config-next`; building images in CI without starting them.
+**Trade-offs accepted:** Some React lint rules are missing until `eslint-plugin-react` supports ESLint 10.
+**Revisit when:** it does.

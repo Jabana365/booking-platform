@@ -6,7 +6,7 @@
 > Approved brief and decisions: `docs/BRIEF.md`.
 
 **Goal:** Multi-tenant SaaS where travel/service businesses run a public booking storefront at `/t/<slug>` and manage inquiries, bookings and availability from a protected dashboard.
-**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 scaffolded (commit pending user approval); Phase 1 (MVP) not started — no application code exists yet.
+**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation built (plan 1 of 5, see `docs/superpowers/plans/`); no auth or business features yet.
 **Live at:** not deployed
 
 ## Stack
@@ -42,14 +42,20 @@ Check `stack-map.md` and existing modules before creating new files.
 
 ## Commands
 
-Planned — these scripts are created in Phase 1 step 1 (monorepo bootstrap).
+Node 26.14.0 (`.nvmrc`) and pnpm 12.25.1. Integration tests need the throwaway services.
 ```bash
-pnpm dev            # web + api dev servers (needs Postgres + Redis: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db redis)
-pnpm build          # production build of all workspaces
+docker compose -f docker-compose.test.yml up -d --wait   # Postgres + Redis for tests
 pnpm test           # Vitest (unit + integration)
 pnpm typecheck      # tsc --noEmit in every workspace
 pnpm lint
-pnpm --filter api prisma migrate dev     # create/apply a migration
+pnpm build          # production build of all workspaces
+
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db redis   # dev services on localhost
+pnpm dev            # web + api dev servers
+pnpm --filter api prisma migrate dev                     # create/apply a migration
+
+docker compose --profile tools build                     # full stack (needs .env)
+docker compose run --rm migrate && docker compose up -d --wait
 ```
 
 ## Project rules
