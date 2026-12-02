@@ -216,7 +216,7 @@
 **Trade-offs accepted:** Clients fetch `/api/auth/csrf` before writing. The token is not bound to a session.
 **Revisit when:** a caller cannot hold a token, such as a Stripe webhook (opt that route out and verify its signature).
 
-## [2026-12-02] Two places query tenant-owned tables without a TenantContext
+## [2026-12-02] Two places query tenant-owned tables without a TenantContext (see the public slug lookup below)
 **Context:** Login runs before a tenant is known, and provisioning acts on any tenant.
 **Choice:** Only `modules/auth/repository.ts` (login and session lookup) and `modules/tenants/repository.ts` (SUPER_ADMIN provisioning, also used by the seed script to create the super admin, who has no tenant). `modules/tenants` checks the role in the service as well as in the route guard. The audit writer (`modules/audit`) takes no context either: it only inserts, with the `tenantId` the calling service gives it. That comes from the context, from a record the service read or created, or is `null` for the seed; the one value that starts as client input is the path id of a SUPER_ADMIN status change, used only after that tenant has been found. Everything else follows `modules/staff`: the controller calls `tenantContext(request)`, the repository takes the context at construction, no method accepts a tenant, and a miss is 404. A `TenantContext` must never lack a `tenantId`, because Prisma drops an undefined filter. The session-based one refuses only `null` and relies on the type of the database read to rule out `undefined`; the one built from the public slug (plan 3) must reject any missing `tenantId` at runtime.
 **Alternatives considered:** A shared unscoped repository (nothing would limit who uses it).
@@ -300,3 +300,49 @@ Known limitations that are accepted for now. "By reading" means found in review 
 **Alternatives considered:** `Intl.DateTimeFormat().resolvedOptions()` (Node 26.14.0 turns `Asia/Kolkata` into `Asia/Calcutta` and `Europe/Kyiv` into `Europe/Kiev`); storing the value as sent.
 **Trade-offs accepted:** `Etc/GMT+4` passes as an IANA name; both sides read it as UTC-4. Node and PostgreSQL ship their own time zone data: all 554 names from the test database that the schema accepts were compared at four instants in 2026 and 2027, and one differed once (`America/Havana` in January 2027; tzdata 2026e in Node, 2026f in that PostgreSQL).
 **Revisit when:** times are computed in both places, or the time zone data of either is upgraded.
+
+## [2026-12-02] The public slug is the third query made without a scope
+**Context:** A visitor's tenant is known only once the slug in `/api/t/:tenantSlug` has been looked up.
+**Choice:** `modules/storefront/repository.ts` finds an `ACTIVE` tenant by slug; an unknown and a suspended business get the same 404. `publicScope` turns the id into a `TenantScope` and throws on a missing value. Public routes then use the same tenant repositories as the dashboard. Cookies play no part in them; the CSRF and Origin checks do.
+**Alternatives considered:** Separate public repositories (two places to get isolation right).
+**Trade-offs accepted:** A query per public request until the plan 4 cache.
+**Revisit when:** plan 4 caches the catalog, or custom domains arrive.
+
+## [2026-12-02] Who may do what with the catalog and bookings
+**Context:** Roles are owner and staff.
+**Choice:** Both read everything in their tenant and manage slots, bookings and inquiries. Only owners create and edit packages and the business profile (name, contact email, brand colour). Slug, status, time zone and currency cannot be edited by the business.
+**Alternatives considered:** Staff editing packages (prices and publishing are the owner's).
+**Trade-offs accepted:** Changing a time zone or currency needs a database change for now.
+**Revisit when:** a business asks.
+
+## [2026-12-02] Slot writes retry at most eight times
+**Context:** The optimistic version guard loses races on a popular slot.
+**Choice:** `retryOnLostRace` (`modules/slots/race.ts`) runs a whole transaction up to 8 times with a short random pause, then answers 409 "This slot is busy, please try again". Creating a booking, changing a booking's status and changing or deleting a slot use it. Tests send 20 requests for 5 places and 10 parties of 3 for 7.
+**Alternatives considered:** A conditional increment without a version (project rule asks for the version guard); `SELECT ... FOR UPDATE` (raw SQL).
+**Trade-offs accepted:** Under a heavy rush on a large slot a visitor can be told it is busy while places remain.
+**Revisit when:** the k6 run in plan 5 shows busy answers.
+
+## [2026-12-02] Booking lifecycle
+**Context:** Places are taken when a visitor books.
+**Choice:** A booking starts `PENDING` and holds its places. `PENDING` to `CONFIRMED` or `CANCELLED`; `CONFIRMED` to `CANCELLED` or `COMPLETED`, the latter only once the slot has started. `CANCELLED` and `COMPLETED` are final. Cancelling returns the places in the same transaction. Inquiries move freely; of two changes at once the second gets 409.
+**Alternatives considered:** Expiring pending bookings (needs a worker; reconsider with plan 4).
+**Trade-offs accepted:** A pending booking holds places until somebody cancels it.
+**Revisit when:** payments arrive (Phase 2), or businesses report abandoned bookings.
+
+## [2026-12-02] Dashboard lists page by cursor
+**Context:** Bookings and inquiries grow without limit.
+**Choice:** Newest first by `(createdAt, id)`; the cursor is the last id of a page and is looked up within the tenant, so an unknown or foreign id is 400. Checked with `EXPLAIN` on 160,000 bookings: the unfiltered list uses `(tenantId, createdAt)`, the status filter `(tenantId, status, createdAt)`, the public slot list the `(tenantId, packageId, startsAt)` index.
+**Alternatives considered:** Offset paging (slower with depth, repeats rows as new ones arrive).
+**Trade-offs accepted:** The cursor condition is applied as a filter, so a deep page reads every newer row of the tenant (about 2,000 rows, 0.4 ms, in that check).
+**Revisit when:** a tenant has far more rows: add `createdAt <= cursor` as its own condition.
+
+## [2026-12-02] Open items after the booking engine
+Known limitations that are accepted for now.
+
+- Public booking and inquiry are not rate limited and take no idempotency key until plan 4: anyone could fill every slot, and a double submit books twice. No deployment before then.
+- A booking or inquiry already in flight can commit just as its business is suspended or its package unpublished.
+- Packages cannot be deleted, only unpublished; a slot with any booking cannot be deleted.
+- The package list is capped at 100 on the storefront and not paged in the dashboard; slot lists are capped at 200.
+- No confirmation email (plan 4), no read API for the audit log, no way yet to erase a customer (the schema allows it).
+- Queries behind public routes still hit the database on every request (cache in plan 4).
+

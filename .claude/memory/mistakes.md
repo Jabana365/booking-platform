@@ -116,3 +116,15 @@
 **Fix:** Only `UTC` or `Area/Location` names, capitalised by `Temporal` (`packages/shared/src/tenants.ts`).
 **Prevention:** Check a value that two systems interpret against both of them.
 
+## [2026-12-02] Tests that passed before the code existed
+**Symptom:** New tests were green on a missing function or route.
+**Root cause:** `toThrow()` accepts the "is not a function" error, and a missing route answers 404 like a missing record.
+**Fix:** Assert the message the code under test gives.
+**Prevention:** Watch each new test fail, and for the expected reason.
+
+## [2026-12-02] Piping a check hid its failure
+**Symptom:** A commit was made although three tests failed.
+**Root cause:** `check | tail && git commit` takes the exit status of `tail`.
+**Fix:** The unpushed commit was corrected and amended.
+**Prevention:** Chain a commit to the check itself, or set `pipefail`.
+

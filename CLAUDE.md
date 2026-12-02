@@ -6,7 +6,7 @@
 > Approved brief and decisions: `docs/BRIEF.md`.
 
 **Goal:** Multi-tenant SaaS where travel/service businesses run a public booking storefront at `/t/<slug>` and manage inquiries, bookings and availability from a protected dashboard.
-**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation, then login, tenant provisioning and staff management in the API built (plans 1 and 2 of 5, see `docs/superpowers/plans/`); no web screens, booking features or rate limiting yet.
+**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation, auth, tenant provisioning, staff, and the booking engine in the API built (plans 1, 2 and 3a, see `docs/superpowers/plans/`); no web screens or rate limiting yet.
 **Live at:** not deployed
 
 ## Stack

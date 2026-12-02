@@ -12,7 +12,7 @@
 | ✓ Test helpers (`client`, `signIn`, `createLogin`, `whileUncommitted` for race tests) and factories | `apps/api/test/helpers.ts`, `apps/api/test/factories.ts` |
 | ✓ CI | `.github/workflows/ci.yml` |
 | ✓ Access JWT, guards (`requireAuth`, `requireRole`), `Principal`, `TenantContext` from the session | `apps/api/src/plugins/auth.ts` |
-| Tenant context from the public slug | `apps/api/src/plugins/tenant-context.ts` |
+| ✓ Tenant scope from the public slug (`publicScope`, `resolveStorefront`) and the public routes `/api/t/:tenantSlug` | `apps/api/src/plugins/auth.ts`, `apps/api/src/modules/storefront/` |
 | Rate limiting (per IP, per tenant, sliding window) | `apps/api/src/plugins/rate-limit.ts` |
 | ✓ CSRF, Origin check, Helmet, CORS, cookie names (`cookieName`) | `apps/api/src/plugins/security.ts` |
 | ✓ Zod route validation | `apps/api/src/plugins/validation.ts` |
@@ -21,15 +21,15 @@
 | ✓ Tenants, SUPER_ADMIN provisioning (`/api/admin/tenants`); `toTenantDto`, `toStaffDto` | `apps/api/src/modules/tenants/` |
 | ✓ Own tenant and staff management (`/api/tenant`, `/api/tenant/staff`); model for tenant-scoped modules | `apps/api/src/modules/staff/` |
 | ✓ First super admin (Compose service `seed`) | `apps/api/src/scripts/seed-superadmin.ts` |
-| Packages and slots | `apps/api/src/modules/packages/`, `apps/api/src/modules/slots/` |
-| Booking lifecycle (transactional) | `apps/api/src/modules/bookings/` |
-| Inquiries | `apps/api/src/modules/inquiries/` |
+| ✓ Packages and slots; version-guarded slot writes and `retryOnLostRace` | `apps/api/src/modules/packages/`, `apps/api/src/modules/slots/` |
+| ✓ Booking creation and lifecycle (transactional) | `apps/api/src/modules/bookings/` |
+| ✓ Inquiries | `apps/api/src/modules/inquiries/` |
 | ✓ Audit log writer (`writeAudit`, inside the caller's transaction) | `apps/api/src/modules/audit/` |
 | Email outbox + worker | `apps/api/src/modules/notifications/` |
 | Uploads (Phase 2) | `apps/api/src/modules/uploads/` |
 | Payments / Stripe webhooks (Phase 2) | `apps/api/src/modules/payments/` |
 | ✓ Prisma schema and migrations | `apps/api/prisma/` |
-| ✓ Shared Zod schemas and types (enums, auth, tenants and staff) | `packages/shared/src/` |
+| ✓ Shared Zod schemas and types (enums, auth, tenants and staff, catalog, bookings and inquiries) | `packages/shared/src/` |
 | Public storefront | `apps/web/app/t/[tenantSlug]/` |
 | Tenant dashboard | `apps/web/app/(dashboard)/` |
 | Super-admin screens | `apps/web/app/(admin)/` |
