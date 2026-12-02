@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EnvError, loadEnv } from '../src/config/env.js';
 
@@ -68,5 +69,14 @@ describe('loadEnv', () => {
     ['LOG_LEVEL', 'verbose'],
   ])('rejects %s=%s', (name, value) => {
     expect(() => loadEnv({ ...base, [name]: value })).toThrow(new RegExp(name));
+  });
+});
+
+describe('.env.example', () => {
+  // Docker Compose reads `NAME=   # text` as the value "# text", which also satisfies its
+  // required-variable checks, so an unfilled copy would run with text published in this repository.
+  it('has no comment where a value goes', () => {
+    const template = readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
+    expect(template.split('\n').filter((line) => /^\w+=\s*#/.test(line))).toEqual([]);
   });
 });
