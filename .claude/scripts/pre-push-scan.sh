@@ -22,8 +22,9 @@ SECRET_RE='((password|passwd|secret|api[_-]?key|token|private[_-]?key)["'\'']?\s
 HITS=$(grep -iE "$SECRET_RE" <<<"$DIFF" | grep -viE 'process\.env|os\.environ|getenv|example|placeholder|your[_-]' || true)
 if [ -n "$HITS" ]; then red "possible secret in outgoing changes:"; echo "$HITS" | cut -c1-160; else green "no secret patterns in outgoing diff"; fi
 
-# 3. key/dump files
-BAD=$(git ls-files | grep -E '\.(pem|key|p12|pfx|sql|dump|sqlite|db)$' || true)
+# 3. key/dump files. Prisma migrations are schema source and must be tracked; any other .sql still blocks.
+BAD=$(git ls-files | grep -E '\.(pem|key|p12|pfx|sql|dump|sqlite|db)$' \
+  | grep -vE '^apps/api/prisma/migrations/[^/]+/migration\.sql$' || true)
 [ -n "$BAD" ] && red "sensitive file types tracked: $BAD" || green "no key/dump files tracked"
 
 # 4. local Claude settings
