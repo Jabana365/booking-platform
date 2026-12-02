@@ -166,3 +166,10 @@
 **Alternatives considered:** ESLint 9 with `eslint-config-next`; building images in CI without starting them.
 **Trade-offs accepted:** Some React lint rules are missing until `eslint-plugin-react` supports ESLint 10.
 **Revisit when:** it does.
+
+## [2026-12-02] One email address, one account, one business
+**Context:** `User.email` is unique across all tenants, so one person cannot work for two businesses with the same address. The user chose to keep it before auth was planned.
+**Choice:** Keep `User.email` globally unique. Login takes only email and password, and the account's own record decides the tenant.
+**Alternatives considered:** Unique per tenant (login would need the business slug or a picker); a separate membership table (many businesses per account, more moving parts in the MVP).
+**Trade-offs accepted:** Someone working for two businesses needs two addresses.
+**Revisit when:** a real user needs one login for several businesses (needs a migration and a change to login).
