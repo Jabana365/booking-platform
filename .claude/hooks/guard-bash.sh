@@ -8,8 +8,9 @@
 block() { echo "BLOCKED: $1" >&2; exit 2; }
 
 raw=$(jq -r '.tool_input.command // empty') || block "could not parse hook input; refusing to guess."
-# Collapse newlines, tabs and repeated spaces so spacing tricks don't dodge the patterns.
-cmd=$(printf '%s' "$raw" | tr '\n\t' '  ' | tr -s ' ')
+# Treat shell metacharacters as command boundaries (one command per line) and collapse tabs and
+# repeated spaces, so `git push;ls`, `(git push)`, `$(git push)` and `git  push` are all seen.
+cmd=$(printf '%s' "$raw" | tr ';&|()<>`{}' '\n' | tr '\t' ' ' | tr -s ' ')
 
 # `git` followed by any global options (-C <dir>, -c k=v, --no-pager, ...) before the subcommand.
 GIT='git( +-[^ ]+( +[^- ][^ ]*)?)*'
@@ -19,7 +20,7 @@ grep -Eq "$GIT +reset( +[^ ]+)* +--hard( |\$)" <<<"$cmd" && block "destructive g
 grep -Eq "$GIT +clean( +[^ ]+)* +(--force|-[a-zA-Z]*f[a-zA-Z]*)( |\$)" <<<"$cmd" && block "destructive git command — ask the user first."
 
 # rm: block when the same command carries both a recursive and a force flag, in any form or order.
-rm_cmds=$(grep -oE '(^|[^[:alnum:]_.-])rm( +[^ ;&|]+)*' <<<"$cmd")
+rm_cmds=$(grep -oE '(^|[^[:alnum:]_.-])rm( +[^ ]+)*' <<<"$cmd")
 if [ -n "$rm_cmds" ] \
   && grep -Eq ' (-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)( |$)' <<<"$rm_cmds" \
   && grep -Eq ' (-[a-zA-Z]*f[a-zA-Z]*|--force)( |$)' <<<"$rm_cmds"; then
