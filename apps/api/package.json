@@ -12,7 +12,8 @@
     "typecheck": "prisma generate && tsc --noEmit -p tsconfig.json",
     "test": "prisma generate && vitest run",
     "dev": "prisma generate && NODE_ENV=development tsx watch src/server.ts",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "seed": "prisma generate && tsx src/scripts/seed-superadmin.ts"
   },
   "dependencies": {
     "@booking/shared": "workspace:*",

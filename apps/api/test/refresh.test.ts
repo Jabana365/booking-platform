@@ -1,12 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { $Enums, Prisma } from '../src/generated/prisma/client.js';
 import { hashPassword, verifyPassword } from '../src/modules/auth/password.js';
 import { newRefreshToken } from '../src/modules/auth/tokens.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createTenant } from './factories.js';
-import { client, createLogin, signIn, startApp, testPassword } from './helpers.js';
+import {
+  client,
+  createLogin,
+  signIn,
+  startApp,
+  testPassword,
+  whileUncommitted,
+} from './helpers.js';
 import { testDatabaseUrl } from './test-env.js';
 
 const prisma = createPrisma(testDatabaseUrl, 5);
@@ -87,38 +94,6 @@ function expectRefused(response: LightMyRequestResponse) {
   expect(response.json()).toEqual(unauthenticated);
   expect(cookieNames(response)).toEqual(['access', 'refresh']);
   expect(response.cookies.map((cookie) => cookie.value)).toEqual(['', '']);
-}
-
-// Makes a change in a transaction that stays open until the request under test is either waiting for
-// one of its locks or has already answered, then commits. `waited` says which of the two it was.
-async function whileUncommitted<T>(
-  change: (tx: Prisma.TransactionClient) => Promise<unknown>,
-  start: () => Promise<T>,
-): Promise<{ response: T; waited: boolean }> {
-  const { pending, waited } = await prisma.$transaction(
-    async (tx) => {
-      await change(tx);
-      const [holder] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
-      let settled = false;
-      const pending = start().finally(() => {
-        settled = true;
-      });
-      let waited = false;
-      await vi.waitFor(
-        async () => {
-          const [{ blocked }] = await prisma.$queryRaw<[{ blocked: number }]>`
-            SELECT count(*)::int AS blocked FROM pg_stat_activity
-            WHERE ${holder.pid}::int = ANY (pg_blocking_pids(pid))`;
-          waited = blocked > 0;
-          expect(waited || settled).toBe(true);
-        },
-        { timeout: 3000, interval: 10 },
-      );
-      return { pending, waited };
-    },
-    { timeout: 10_000 },
-  );
-  return { response: await pending, waited };
 }
 
 describe('refresh', () => {
@@ -208,6 +183,7 @@ describe('refresh', () => {
     const app = await startApp();
     const { user, browser, refresh, familyId } = await session(app);
     const { response, waited } = await whileUncommitted(
+      prisma,
       (tx) =>
         tx.refreshToken.update({
           where: { tokenHash: sha256(refresh) },
@@ -226,6 +202,7 @@ describe('refresh', () => {
     const app = await startApp();
     const { browser, familyId } = await session(app);
     const { response, waited } = await whileUncommitted(
+      prisma,
       (tx) => tx.refreshToken.updateMany({ where: { familyId }, data: { revokedAt: new Date() } }),
       () => browser.send('POST', '/api/auth/refresh'),
     );
@@ -490,6 +467,7 @@ describe('a change in flight', () => {
     const app = await startApp();
     const subject = await session(app);
     const { response, waited } = await whileUncommitted(
+      prisma,
       (tx) => withdraw(subject, tx),
       () =>
         client(app).send('POST', '/api/auth/login', {
@@ -513,6 +491,7 @@ describe('a change in flight', () => {
     const subject = await session(app);
     let withdrawn: unknown;
     const { response, waited } = await whileUncommitted(
+      prisma,
       async (tx) => {
         await withdraw(subject, tx);
         withdrawn = await tx.user.findUniqueOrThrow({ where: { id: subject.user.id } });
@@ -539,6 +518,7 @@ describe('a change in flight', () => {
     const { user, browser } = await session(app);
     const familyId = randomUUID();
     const { response, waited } = await whileUncommitted(
+      prisma,
       async (tx) => {
         await tx.user.update({ where: { id: user.id }, data: { updatedAt: new Date() } });
         await tx.refreshToken.create({

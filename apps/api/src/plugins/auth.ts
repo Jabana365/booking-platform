@@ -68,7 +68,7 @@ export function principalOf(request: FastifyRequest): Principal {
   return request.principal;
 }
 
-function forbidden(): Error {
+export function forbidden(): Error {
   return Object.assign(new Error('You do not have access to this resource'), { statusCode: 403 });
 }
 

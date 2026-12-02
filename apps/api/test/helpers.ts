@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, InjectOptions } from 'fastify';
-import { onTestFinished } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { loadEnv, type Env } from '../src/config/env.js';
-import type { PrismaClient } from '../src/generated/prisma/client.js';
+import type { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createRedis } from '../src/plugins/redis.js';
@@ -91,4 +91,37 @@ export async function signIn(app: FastifyInstance, email: string, origin?: strin
     password: testPassword,
   });
   return { browser, response };
+}
+
+// Makes a change in a transaction that stays open until the request under test is either waiting for
+// one of its locks or has already answered, then commits. `waited` says which of the two it was.
+export async function whileUncommitted<T>(
+  prisma: PrismaClient,
+  change: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  start: () => Promise<T>,
+): Promise<{ response: T; waited: boolean }> {
+  const { pending, waited } = await prisma.$transaction(
+    async (tx) => {
+      await change(tx);
+      const [holder] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+      let settled = false;
+      const pending = start().finally(() => {
+        settled = true;
+      });
+      let waited = false;
+      await vi.waitFor(
+        async () => {
+          const [{ blocked }] = await prisma.$queryRaw<[{ blocked: number }]>`
+            SELECT count(*)::int AS blocked FROM pg_stat_activity
+            WHERE ${holder.pid}::int = ANY (pg_blocking_pids(pid))`;
+          waited = blocked > 0;
+          expect(waited || settled).toBe(true);
+        },
+        { timeout: 3000, interval: 10 },
+      );
+      return { pending, waited };
+    },
+    { timeout: 10_000 },
+  );
+  return { response: await pending, waited };
 }

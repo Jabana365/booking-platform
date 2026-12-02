@@ -48,9 +48,13 @@ jobs:
           APP_ORIGIN=http://localhost
           JWT_ACCESS_SECRET=ci-throwaway-jwt-value-not-used-anywhere
           COOKIE_SECRET=ci-throwaway-cookie-value-not-used-anywhere
+          SUPERADMIN_EMAIL=ci-admin@example.com
+          SUPERADMIN_BOOTSTRAP_PASSWORD=ci-throwaway-bootstrap-value-not-used-anywhere
           EOF
       - run: docker compose --profile tools build
       - run: docker compose run --rm migrate
+      # Also the proof that the native Argon2 module loads in the runtime image.
+      - run: docker compose run --rm seed
       # Building is not enough: the runtime images must also start and reach their dependencies.
       - run: docker compose up -d --wait
       - run: curl --fail --silent --show-error --retry 5 --retry-all-errors http://localhost/api/ready

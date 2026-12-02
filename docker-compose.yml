@@ -139,6 +139,26 @@ services:
       db:
         condition: service_healthy
 
+  # Creates the first SUPER_ADMIN, after migrate: docker compose run --rm seed
+  seed:
+    # The runtime image that the api service builds; nothing to pull from a registry.
+    image: booking-api
+    pull_policy: never
+    profiles: [tools]
+    logging: *logging
+    mem_limit: 320m
+    command: ["node", "dist/scripts/seed-superadmin.js"]
+    # The last two are meant to be removed after the first login, so they must not be required here:
+    # Compose interpolates every service, even for a plain `up`.
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL:-}
+      SUPERADMIN_BOOTSTRAP_PASSWORD: ${SUPERADMIN_BOOTSTRAP_PASSWORD:-}
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+
 networks:
   edge:
     ipam:
