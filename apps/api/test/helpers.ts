@@ -3,11 +3,11 @@ import type { FastifyInstance, InjectOptions } from 'fastify';
 import { expect, onTestFinished, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { loadEnv, type Env } from '../src/config/env.js';
-import type { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
+import type { $Enums, Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createRedis } from '../src/plugins/redis.js';
-import { createUser } from './factories.js';
+import { createTenant, createUser } from './factories.js';
 import { testDatabaseUrl, testRedisUrl } from './test-env.js';
 
 export function testEnv(overrides: Record<string, string> = {}): Env {
@@ -91,6 +91,34 @@ export async function signIn(app: FastifyInstance, email: string, origin?: strin
     password: testPassword,
   });
   return { browser, response };
+}
+
+export async function sessionOf(app: FastifyInstance, email: string) {
+  const { browser, response } = await signIn(app, email);
+  expect(response.statusCode).toBe(200);
+  return {
+    browser,
+    access: browser.cookies.get('access') ?? '',
+    refresh: browser.cookies.get('refresh') ?? '',
+  };
+}
+
+export async function signedIn(
+  app: FastifyInstance,
+  prisma: PrismaClient,
+  role: $Enums.Role,
+  tenantId: string | null,
+) {
+  const user = await createLogin(prisma, { tenantId, role });
+  return { user, ...(await sessionOf(app, user.email)) };
+}
+
+// A tenant with one signed-in owner and one signed-in staff member.
+export async function business(app: FastifyInstance, prisma: PrismaClient) {
+  const tenant = await createTenant(prisma);
+  const owner = await signedIn(app, prisma, 'TENANT_OWNER', tenant.id);
+  const staff = await signedIn(app, prisma, 'TENANT_STAFF', tenant.id);
+  return { tenant, owner, staff };
 }
 
 // Makes a change in a transaction that stays open until the request under test is either waiting for

@@ -12,8 +12,13 @@ export interface Principal {
   tenantId: string | null;
 }
 
-export interface TenantContext {
+// What a tenant repository needs: whose rows it may touch.
+export interface TenantScope {
   readonly tenantId: string;
+}
+
+// A scope that comes from a signed-in member, who is named in the audit log.
+export interface TenantContext extends TenantScope {
   readonly userId: string;
 }
 
@@ -77,6 +82,9 @@ export function requireRole(...roles: Role[]) {
     if (!roles.includes(principalOf(request).role)) throw forbidden();
   };
 }
+
+export const memberOnly = [requireAuth, requireRole('TENANT_OWNER', 'TENANT_STAFF')];
+export const ownerOnly = [requireAuth, requireRole('TENANT_OWNER')];
 
 export function tenantContext(request: FastifyRequest): TenantContext {
   const { tenantId, userId } = principalOf(request);

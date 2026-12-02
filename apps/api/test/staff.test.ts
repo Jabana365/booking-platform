@@ -9,9 +9,11 @@ import { createStaffService } from '../src/modules/staff/service.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createTenant } from './factories.js';
 import {
+  business,
   client,
   createLogin,
-  signIn,
+  sessionOf,
+  signedIn,
   startApp,
   testPassword,
   whileUncommitted,
@@ -32,28 +34,6 @@ const notFound = { error: { code: 'NOT_FOUND', message: 'Staff user not found' }
 const taken = { error: { code: 'CONFLICT', message: 'Email already in use' } };
 
 type Browser = ReturnType<typeof client>;
-
-async function sessionOf(app: FastifyInstance, email: string) {
-  const { browser, response } = await signIn(app, email);
-  expect(response.statusCode).toBe(200);
-  return {
-    browser,
-    access: browser.cookies.get('access') ?? '',
-    refresh: browser.cookies.get('refresh') ?? '',
-  };
-}
-
-async function signedIn(app: FastifyInstance, role: $Enums.Role, tenantId: string | null) {
-  const user = await createLogin(prisma, { tenantId, role });
-  return { user, ...(await sessionOf(app, user.email)) };
-}
-
-async function business(app: FastifyInstance) {
-  const tenant = await createTenant(prisma);
-  const owner = await signedIn(app, 'TENANT_OWNER', tenant.id);
-  const staff = await signedIn(app, 'TENANT_STAFF', tenant.id);
-  return { tenant, owner, staff };
-}
 
 function newStaff() {
   return { email: `staff-${randomUUID()}@example.com`, name: 'Sam Staff', password: testPassword };
@@ -109,7 +89,7 @@ describe('the tenant profile', () => {
       const app = await startApp();
       const tenant = await createTenant(prisma);
       const other = await createTenant(prisma);
-      const { browser, access } = await signedIn(app, role, tenant.id);
+      const { browser, access } = await signedIn(app, prisma, role, tenant.id);
       const expected = {
         tenant: {
           id: tenant.id,
@@ -137,7 +117,7 @@ describe('the tenant profile', () => {
   );
 
   it('refuses a SUPER_ADMIN, who has no tenant', async () => {
-    const { browser } = await signedIn(await startApp(), 'SUPER_ADMIN', null);
+    const { browser } = await signedIn(await startApp(), prisma, 'SUPER_ADMIN', null);
     const response = await browser.get(profileUrl);
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual(forbidden);
@@ -166,8 +146,8 @@ describe('who may manage staff', () => {
 
   it.each(routes)('refuses staff: %s', async (_name, call) => {
     const app = await startApp();
-    const { tenant, staff } = await business(app);
-    const colleague = await signedIn(app, 'TENANT_STAFF', tenant.id);
+    const { tenant, staff } = await business(app, prisma);
+    const colleague = await signedIn(app, prisma, 'TENANT_STAFF', tenant.id);
     const response = await call(staff.browser, colleague.user.id);
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual(forbidden);
@@ -176,9 +156,9 @@ describe('who may manage staff', () => {
 
   it.each(routes)('refuses a SUPER_ADMIN: %s', async (_name, call) => {
     const app = await startApp();
-    const { tenant, staff } = await business(app);
+    const { tenant, staff } = await business(app, prisma);
     await createLogin(prisma, { tenantId: tenant.id, role: 'TENANT_STAFF' });
-    const root = await signedIn(app, 'SUPER_ADMIN', null);
+    const root = await signedIn(app, prisma, 'SUPER_ADMIN', null);
     const response = await call(root.browser, staff.user.id);
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual(forbidden);
@@ -187,7 +167,7 @@ describe('who may manage staff', () => {
 
   it.each(routes)('refuses an anonymous caller: %s', async (_name, call) => {
     const app = await startApp();
-    const { tenant, staff } = await business(app);
+    const { tenant, staff } = await business(app, prisma);
     await createLogin(prisma, { tenantId: tenant.id, role: 'TENANT_STAFF' });
     const response = await call(client(app), staff.user.id);
     expect(response.statusCode).toBe(401);
@@ -199,8 +179,8 @@ describe('who may manage staff', () => {
 describe('listing staff', () => {
   it("returns the accounts of the caller's tenant, oldest first, and only public fields", async () => {
     const app = await startApp();
-    const a = await business(app);
-    const b = await business(app);
+    const a = await business(app, prisma);
+    const b = await business(app, prisma);
     const disabled = await createLogin(prisma, { tenantId: a.tenant.id, role: 'TENANT_STAFF' });
     await prisma.user.update({ where: { id: disabled.id }, data: { disabledAt: new Date() } });
 
@@ -228,8 +208,8 @@ describe("reaching for accounts that are not the owner's staff", () => {
     "answers 404 for another tenant's staff and leaves them as they were (disabled: %s)",
     async (disabled) => {
       const app = await startApp();
-      const a = await business(app);
-      const b = await business(app);
+      const a = await business(app, prisma);
+      const b = await business(app, prisma);
       // Asking for the state the account is not in, so that a leak would show.
       if (!disabled) {
         await prisma.user.update({
@@ -255,8 +235,8 @@ describe("reaching for accounts that are not the owner's staff", () => {
 
   it.each([true, false])('answers 404 for the caller or another owner (%s)', async (disabled) => {
     const app = await startApp();
-    const { tenant, owner } = await business(app);
-    const partner = await signedIn(app, 'TENANT_OWNER', tenant.id);
+    const { tenant, owner } = await business(app, prisma);
+    const partner = await signedIn(app, prisma, 'TENANT_OWNER', tenant.id);
 
     for (const target of [owner, partner]) {
       const before = await userRow(target.user.id);
@@ -272,7 +252,7 @@ describe("reaching for accounts that are not the owner's staff", () => {
   });
 
   it('answers 404 for an id nobody has', async () => {
-    const { owner } = await business(await startApp());
+    const { owner } = await business(await startApp(), prisma);
     const id = randomUUID();
     const response = await setDisabled(owner.browser, id, true);
     expect(response.statusCode).toBe(404);
@@ -284,7 +264,7 @@ describe("reaching for accounts that are not the owner's staff", () => {
 describe('creating staff', () => {
   it("creates a staff account in the owner's tenant that can log in", async () => {
     const app = await startApp();
-    const { tenant, owner } = await business(app);
+    const { tenant, owner } = await business(app, prisma);
     const body = newStaff();
     const response = await owner.browser.send('POST', url, {
       ...body,
@@ -324,7 +304,7 @@ describe('creating staff', () => {
     ['an empty name', () => ({ name: '  ' })],
   ])('rejects a body with %s', async (_name, change) => {
     const app = await startApp();
-    const { tenant, owner } = await business(app);
+    const { tenant, owner } = await business(app, prisma);
     const other = await createTenant(prisma);
     const body = newStaff();
     const response = await owner.browser.send('POST', url, { ...body, ...change(other.id) });
@@ -340,7 +320,7 @@ describe('creating staff', () => {
     ['the same tenant', 'a'],
   ])('refuses an email already used in %s', async (_name, where) => {
     const app = await startApp();
-    const businesses = { a: await business(app), b: await business(app) };
+    const businesses = { a: await business(app, prisma), b: await business(app, prisma) };
     const { tenant, owner } = businesses.a;
     const existing = await userRow(businesses[where].staff.user.id);
     const response = await owner.browser.send('POST', url, {
@@ -359,10 +339,10 @@ describe('creating staff', () => {
 describe('disabling and enabling staff', () => {
   it('shuts the account out at once and does not bring its sessions back', async () => {
     const app = await startApp();
-    const { tenant, owner, staff } = await business(app);
+    const { tenant, owner, staff } = await business(app, prisma);
     // Never used while disabled: a refresh then would revoke the family by itself.
     const untouched = await sessionOf(app, staff.user.email);
-    const colleague = await signedIn(app, 'TENANT_STAFF', tenant.id);
+    const colleague = await signedIn(app, prisma, 'TENANT_STAFF', tenant.id);
 
     const disabled = await setDisabled(owner.browser, staff.user.id, true);
     expect(disabled.statusCode).toBe(200);
@@ -392,7 +372,7 @@ describe('disabling and enabling staff', () => {
 
   it.each([true, false])('changes nothing when disabled is already %s', async (disabled) => {
     const app = await startApp();
-    const { owner, staff } = await business(app);
+    const { owner, staff } = await business(app, prisma);
     if (disabled) await setDisabled(owner.browser, staff.user.id, true);
     const before = await userRow(staff.user.id);
     const audit = await staffAudit(staff.user.id);
@@ -406,7 +386,7 @@ describe('disabling and enabling staff', () => {
   });
 
   it('records the id as stored, however the path spelled it', async () => {
-    const { owner, staff } = await business(await startApp());
+    const { owner, staff } = await business(await startApp(), prisma);
     const response = await setDisabled(owner.browser, staff.user.id.toUpperCase(), true);
     expect(response.statusCode).toBe(200);
     expect(await staffAudit(staff.user.id)).toMatchObject([{ action: 'staff.disabled' }]);
@@ -420,7 +400,7 @@ describe('disabling and enabling staff', () => {
     ['a tenant id', null, { disabled: true, tenantId: randomUUID() }],
   ])('rejects %s', async (_name, id, body) => {
     const app = await startApp();
-    const { owner, staff } = await business(app);
+    const { owner, staff } = await business(app, prisma);
     const before = await userRow(staff.user.id);
     const response = await owner.browser.send('PATCH', `${url}/${id ?? staff.user.id}`, body);
     expect(response.statusCode).toBe(400);
@@ -432,7 +412,7 @@ describe('disabling and enabling staff', () => {
   // disable has to want that row before it revokes, or the new session is not there to be revoked.
   it('revokes a session that a login was still creating', async () => {
     const app = await startApp();
-    const { owner, staff } = await business(app);
+    const { owner, staff } = await business(app, prisma);
     const familyId = randomUUID();
     const { response, waited } = await whileUncommitted(
       prisma,
@@ -456,7 +436,7 @@ describe('disabling and enabling staff', () => {
   // family has to die with the older rows.
   it('keeps a session dead that a refresh was rotating', async () => {
     const app = await startApp();
-    const { owner, staff } = await business(app);
+    const { owner, staff } = await business(app, prisma);
     const tokenHash = createHash('sha256').update(staff.refresh).digest('hex');
     const { familyId } = await prisma.refreshToken.findUniqueOrThrow({ where: { tokenHash } });
     const successor = newRefreshToken();
@@ -476,7 +456,7 @@ describe('disabling and enabling staff', () => {
 
   it('does not show the user as disabled before their sessions are revoked with them', async () => {
     const app = await startApp();
-    const { owner, staff } = await business(app);
+    const { owner, staff } = await business(app, prisma);
     const { response, waited } = await whileUncommitted(
       prisma,
       (tx) =>
@@ -495,7 +475,7 @@ describe('disabling and enabling staff', () => {
 
   it('records a change once when another request has just made it', async () => {
     const app = await startApp();
-    const { owner, staff } = await business(app);
+    const { owner, staff } = await business(app, prisma);
     const { response, waited } = await whileUncommitted(
       prisma,
       (tx) => tx.user.update({ where: { id: staff.user.id }, data: { disabledAt: new Date() } }),
@@ -512,8 +492,8 @@ describe('disabling and enabling staff', () => {
 describe('the repository', () => {
   async function two() {
     const app = await startApp();
-    const a = await business(app);
-    const b = await business(app);
+    const a = await business(app, prisma);
+    const b = await business(app, prisma);
     const repository = new StaffRepository(prisma, {
       tenantId: a.tenant.id,
       userId: a.owner.user.id,
