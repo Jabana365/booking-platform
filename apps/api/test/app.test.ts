@@ -1,34 +1,11 @@
-import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import { createPrisma } from '../src/plugins/prisma.js';
-import { createRedis } from '../src/plugins/redis.js';
-import { testEnv } from './helpers.js';
+import { describe, expect, it } from 'vitest';
+import { client, startApp } from './helpers.js';
 
 // Nothing listens on port 1, so connections are refused.
 const unreachable = {
   database: { DATABASE_URL: 'postgresql://postgres@127.0.0.1:1/booking_test' },
   redis: { REDIS_URL: 'redis://127.0.0.1:1' },
 };
-
-const cleanups: Array<() => Promise<void>> = [];
-
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup();
-});
-
-async function startApp(overrides: Record<string, string> = {}): Promise<FastifyInstance> {
-  const env = testEnv(overrides);
-  const prisma = createPrisma(env.DATABASE_URL, env.DB_POOL_MAX);
-  const redis = createRedis(env.REDIS_URL);
-  const app = await buildApp({ env, prisma, redis });
-  cleanups.push(async () => {
-    await app.close();
-    await prisma.$disconnect();
-    redis.disconnect();
-  });
-  return app;
-}
 
 describe('health and readiness', () => {
   it('reports healthy', async () => {
@@ -80,12 +57,7 @@ describe('errors', () => {
   it('keeps the status of a client error and uses a stable code', async () => {
     const app = await startApp();
     app.post('/api/echo', (request) => request.body);
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/echo',
-      headers: { 'content-type': 'application/json' },
-      payload: '{',
-    });
+    const response = await client(app).send('POST', '/api/echo', '{');
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe('BAD_REQUEST');
   });

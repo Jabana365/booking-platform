@@ -4,6 +4,8 @@ import type { Env } from './config/env.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { registerErrorHandlers } from './plugins/errors.js';
 import { healthRoutes } from './plugins/health.js';
+import { registerSecurity } from './plugins/security.js';
+import { registerValidation } from './plugins/validation.js';
 
 export async function buildApp({
   env,
@@ -16,11 +18,15 @@ export async function buildApp({
 }): Promise<FastifyInstance> {
   const app = Fastify({
     logger: { level: env.LOG_LEVEL },
+    // Every request body here is a short JSON document, and the container is small.
+    bodyLimit: 64 * 1024,
     trustProxy: env.TRUST_PROXY.length > 0 ? env.TRUST_PROXY : false,
   });
 
   redis.on('error', (error) => app.log.warn({ err: error }, 'redis connection error'));
   registerErrorHandlers(app);
+  registerValidation(app);
+  await registerSecurity(app, env);
   // Caddy forwards /api/* unchanged, so the routes carry the prefix themselves.
   await app.register(healthRoutes, { prefix: '/api', prisma, redis });
 
