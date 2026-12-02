@@ -1,5 +1,6 @@
 import {
   createBookingSchema,
+  createInquirySchema,
   noQuerySchema,
   publicPackageParamsSchema,
   tenantSlugParamsSchema,
@@ -8,6 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { createBooking } from '../bookings/service.js';
+import { createInquiry } from '../inquiries/service.js';
 import { createCatalog, resolveStorefront } from './service.js';
 
 type TenantParams = z.infer<typeof tenantSlugParamsSchema>;
@@ -48,6 +50,22 @@ export function storefrontRoutes(app: FastifyInstance, { prisma }: { prisma: Pri
       const { scope, storefront } = await resolveStorefront(prisma, request.params.tenantSlug);
       const booking = await createBooking(prisma, scope, storefront.currency, request.body);
       return reply.code(201).send({ booking });
+    },
+  );
+
+  app.post<{ Params: TenantParams; Body: z.infer<typeof createInquirySchema> }>(
+    '/t/:tenantSlug/inquiries',
+    {
+      schema: {
+        params: tenantSlugParamsSchema,
+        body: createInquirySchema,
+        querystring: noQuerySchema,
+      },
+    },
+    async (request, reply) => {
+      const { scope } = await resolveStorefront(prisma, request.params.tenantSlug);
+      await createInquiry(prisma, scope, request.body);
+      return reply.code(201).send({ received: true });
     },
   );
 }
