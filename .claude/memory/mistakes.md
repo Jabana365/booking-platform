@@ -1,0 +1,63 @@
+# Mistakes — Root Cause Log
+
+**Read before solving any bug. Append after any non-trivial fix.**
+
+```
+## [YYYY-MM-DD] Short title
+**Symptom:** what looked wrong
+**Root cause:** the actual reason (not the surface)
+**Fix:** what worked (file:line)
+**Prevention:** rule to follow going forward
+```
+
+---
+
+## Seeded — known pitfalls of this stack (treat as already learned)
+
+## [Seeded] Installing `prisma@latest` pulls the 8.0 release candidate
+**Symptom:** `pnpm add prisma` installs `8.0.0-rc.*`; client and CLI versions disagree or APIs differ from this project's code.
+**Root cause:** On 2026-12-02 the npm `latest` dist-tag for `prisma` is an RC; stable is the 7.x line.
+**Fix:** Pin `prisma` and `@prisma/client` to the same exact 7.x version (7.10.1 at bootstrap) plus `@prisma/adapter-pg`.
+**Prevention:** Exact versions for Prisma packages, upgraded together, never via a bare `@latest`.
+
+## [Seeded] Rate limits behave as one global bucket (or are bypassable) behind Caddy
+**Symptom:** Every client shares one limit, or `X-Forwarded-For` spoofing evades limits.
+**Root cause:** Fastify sees the proxy IP unless `trustProxy` is set; `trustProxy: true` trusts any client-supplied header.
+**Fix:** Set `trustProxy` to the Caddy Docker network CIDR only (`TRUST_PROXY` env); test with a spoofed header.
+**Prevention:** Rate-limit tests must send through the same proxy setting used in production.
+
+## [Seeded] SameSite=Strict cookies make cross-site entry look logged out
+**Symptom:** Clicking a dashboard link in an email or after a Stripe redirect shows the login page even though the session is valid.
+**Root cause:** Strict cookies are not sent on cross-site top-level navigations.
+**Fix:** On first load, client-side session check that calls `/api/auth/refresh` (same-site request) before redirecting to login.
+**Prevention:** Don't loosen to Lax to "fix" this; record any change in `decisions.md`.
+
+## [Seeded] Two tabs refreshing at once log the user out
+**Symptom:** Random logouts when two tabs or two parallel requests refresh the same token.
+**Root cause:** Rotation invalidates the old refresh token; the second request presents it and trips reuse detection, revoking the family.
+**Fix:** Short grace window (`REFRESH_REUSE_GRACE_SECONDS`) where a just-rotated token is tolerated, and a single in-flight refresh on the client.
+**Prevention:** Keep a test for concurrent refresh alongside the reuse-detection test.
+
+## [Seeded] Redis eviction silently removes rate-limit or idempotency keys
+**Symptom:** Limits stop applying or duplicate bookings appear under memory pressure.
+**Root cause:** `allkeys-lru` evicts any key, including counters that protect the system.
+**Fix:** `maxmemory-policy volatile-lru`, and every key written with a TTL.
+**Prevention:** A helper or lint rule that refuses `SET` without `EX`.
+
+## [Seeded] Next.js caches authenticated data or serves a stale storefront
+**Symptom:** One user sees another's data, or an admin edit doesn't show on `/t/<slug>`.
+**Root cause:** Server-side `fetch` results are cached (or a page is statically rendered) without the right tag/`no-store`; invalidation hits Redis but not the Next cache (or vice versa).
+**Fix:** Authenticated fetches use `cache: 'no-store'` and forward cookies; public catalog fetches carry a per-tenant tag; admin writes delete the Redis key and call the revalidation route.
+**Prevention:** One invalidation function in the API that does both, covered by a test.
+
+## [Seeded] Prisma `update` vs `updateMany` in optimistic locking
+**Symptom:** Overselling under concurrency, or an unhandled exception on a lost race.
+**Root cause:** `update` with a non-unique where throws or ignores the version; the lost-race signal is `updateMany`'s `count`, which must be checked.
+**Fix:** Use `updateMany({ where: { id, tenantId, version } })` and retry when `count !== 1`.
+**Prevention:** The double-booking concurrency test must run in CI and may not be skipped.
+
+## [Seeded] `argon2` fails to install or run in the Docker image
+**Symptom:** `Cannot find module` / native binding errors at container start.
+**Root cause:** Native module built or installed for a different libc/architecture than the runtime image (Alpine/musl vs glibc, or builder vs runtime stage).
+**Fix:** Use the same Debian-slim base in builder and runtime; install production deps in the final image; don't copy `node_modules` across different architectures.
+**Prevention:** CI builds the production image and runs a hash/verify smoke test.

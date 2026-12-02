@@ -1,0 +1,101 @@
+# CLAUDE.md — booking-platform
+
+> Project context. When this project lives inside the author's workspace, shared engineering rules
+> are inherited from the parent `CLAUDE.md` (minimum code, root-cause debugging, secrets, git).
+> Everything needed to work on this repo alone is restated or referenced below.
+> Approved brief and decisions: `docs/BRIEF.md`.
+
+**Goal:** Multi-tenant SaaS where travel/service businesses run a public booking storefront at `/t/<slug>` and manage inquiries, bookings and availability from a protected dashboard.
+**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 scaffolded (commit pending user approval); Phase 1 (MVP) not started — no application code exists yet.
+**Live at:** not deployed
+
+## Stack
+
+| Layer | Tech |
+|---|---|
+| Frontend | Next.js 16 (App Router), React 19, TypeScript strict, Tailwind 4, shadcn/ui |
+| Backend | Fastify 5 on Node LTS — modular monolith: controller → service → repository |
+| Shared | `packages/shared`: Zod 4 schemas, DTO types, role enums (used by web and api) |
+| Database | PostgreSQL 16, Prisma 7.x (`@prisma/adapter-pg`; do NOT use the Prisma 8 RC) |
+| Cache / limits | Redis 7 via `ioredis` — rate limits, tenant catalog cache, idempotency keys |
+| Auth | `@fastify/jwt` (15 min access) + rotating hashed refresh tokens, Argon2id, HttpOnly Secure SameSite=Strict cookies |
+| Email | Resend, sent from a Postgres `outbox` table by an in-process worker |
+| Payments (Phase 2) | Stripe Checkout + signed webhooks. Tenant payouts via Connect Standard — pending user confirmation |
+| Uploads (Phase 2) | DigitalOcean Spaces, presigned PUT, tenant-prefixed keys |
+| Infra | Docker Compose on one DO droplet (Ubuntu 24.04, 2 vCPU / 4 GB): Caddy, web, api, Postgres, Redis |
+| Testing | Vitest, Playwright, k6 (run from a different machine than the droplet) |
+| Package manager | pnpm workspaces (no Turborepo) |
+
+## Project structure
+
+```
+booking-platform/
+  apps/api/            Fastify: src/{modules,plugins,config}, prisma/, Dockerfile
+  apps/web/            Next.js: app/t/[tenantSlug], app/(dashboard), app/(admin), Dockerfile
+  packages/shared/     Zod schemas + types
+  ops/                 backup-pg.sh, k6/booking-1000.js
+  docs/BRIEF.md        approved recommendation
+  docker-compose.yml  Caddyfile  .env.example
+```
+Each `apps/api/src/modules/<name>/` holds `controller`, `service`, `repository`, `schemas`.
+Check `stack-map.md` and existing modules before creating new files.
+
+## Commands
+
+Planned — these scripts are created in Phase 1 step 1 (monorepo bootstrap).
+```bash
+pnpm dev            # web + api dev servers (needs local Postgres + Redis: docker compose up -d db redis)
+pnpm build          # production build of all workspaces
+pnpm test           # Vitest (unit + integration)
+pnpm typecheck      # tsc --noEmit in every workspace
+pnpm lint
+pnpm --filter api prisma migrate dev     # create/apply a migration
+```
+
+## Project rules
+- **Tenant isolation is the top invariant.** `tenantId` comes only from the verified JWT or the resolved `/t/<slug>`, never from a request body, query, or param. Repositories are constructed with a `TenantContext` and must not expose an unscoped query for tenant-owned tables.
+- Fastify is the only API. Next.js renders UI and calls it; no business logic in Next route handlers or server actions.
+- Zod schemas live in `packages/shared` and validate params, query and body on every route; reject unknown keys.
+- Zero string-built SQL. Prisma query API only. If a hot-path needs raw SQL, it is a tagged-template parameterized query, one location, logged in `decisions.md` first.
+- Booking writes: optimistic `version` check via `updateMany` (treat `count !== 1` as a lost race, bounded retry), inside a transaction, plus the DB `CHECK (booked <= capacity)`. Never read-then-write without the version guard.
+- Every state change writes an `AuditLog` row in the same transaction.
+- Never cache anything authenticated or tenant-private in Redis or the Next fetch cache. Public catalog only, with explicit invalidation on every admin write (Redis key and Next revalidation tag).
+- Secrets from validated env only (`apps/api/src/config/env.ts`, fails fast at startup).
+- Cookies are SameSite=Strict, so web and api must stay on one origin behind Caddy (`/api/*` → api). Do not loosen to Lax without a `decisions.md` entry.
+- Memory budget on the droplet is tight: respect Compose memory limits, Prisma pool max 15, Postgres `max_connections` 50.
+
+## Git workflow — public showcase repo
+This repo is public and read by employers and clients. The history is part of the deliverable.
+- **Never commit everything at once.** Work is committed per phase, in small logical commits.
+- **Commit only when the user asks.** At the end of each logical step, propose the commit (files + message); at the end of a phase, propose the full commit plan and wait for approval.
+- **Branches:** one `phase-N-<name>` branch per phase off `main`; merge into `main` with `git merge --no-ff` (merge message `feat: phase N — <name>`), then tag `phase-N`. The user runs `git push` and pushes tags themselves.
+- **Commits:** Conventional Commits, `type(scope): summary`, imperative, under about 70 chars, body explains why. One logical change per commit; every commit builds and passes the checks that exist at that point (no "WIP", no "fix typo" chains — squash those before the phase merge). Scopes: `api`, `web`, `shared`, `db`, `infra`, `ops`, `docs`, `repo`.
+- **Typical commit order inside a phase:** schema/migration → shared schemas → API module (with its tests) → web pages → infra → docs. Tests ship in the same commit as the code they cover.
+- **README is updated in the last commit of every phase** (`docs(readme): record phase N`): what was built, how it was verified (exact commands and measured results), key decisions, known limitations, and the phase's status row. Never write results that were not actually measured.
+- **Public-repo hygiene:** no secrets, real customer data, personal emails, internal hostnames or server IPs in any commit or doc. The commit author email should be a GitHub noreply address.
+- Run `pre-push-audit` before telling the user a phase is ready to push.
+
+## Environment variables
+See `.env.example`. `TRUST_PROXY` must be scoped to the Caddy container network, not `true`. `SUPERADMIN_BOOTSTRAP_PASSWORD` is read only by the seed script; remove it from the server env after first login.
+
+## Agents
+
+| Agent | Scope |
+|---|---|
+| `backend-api` | Fastify modules, auth flow, booking service, Stripe webhooks, email outbox |
+| `database` | Prisma schema, indexes, CHECK constraints, migrations, N+1 review |
+| `frontend` | Public storefront, booking form, dashboard, admin screens |
+| `security-gate` | Tenant-isolation, cookie/CSRF/CSP, upload and webhook review; pre-push gate |
+| `devops` | Dockerfiles, Compose limits, Caddy, droplet setup, backups, k6 runs |
+| `qa-testing` | Concurrency and cross-tenant tests, Playwright e2e, load-test verification |
+
+## Memory — read on demand
+`.claude/memory/`:
+- `mistakes.md` — before debugging, builds, deploys, migrations
+- `decisions.md` — before any architecture or dependency change
+- `patterns.md` — before UI work or adding a new pattern
+- `stack-map.md` — when locating code
+
+## Compact instructions
+When compacting keep: the current task and its acceptance check, files changed and why,
+verification commands run, and open decisions. Drop exploration output.
