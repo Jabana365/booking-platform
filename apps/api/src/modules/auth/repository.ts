@@ -34,6 +34,24 @@ export function findAccountInSession(
   });
 }
 
+// Locks the user row until commit, provided the password is still the one that was verified and the
+// user has not been disabled.
+export async function updateUserIfUnchanged(
+  db: Prisma.TransactionClient,
+  { id, passwordHash }: Pick<Account, 'id' | 'passwordHash'>,
+  change: { passwordHash?: string },
+): Promise<boolean> {
+  const { count } = await db.user.updateMany({
+    where: { id, passwordHash, disabledAt: null },
+    data: { ...change, updatedAt: new Date() },
+  });
+  return count === 1;
+}
+
+export function findTenantStatus(db: Prisma.TransactionClient, tenantId: string) {
+  return db.tenant.findUnique({ where: { id: tenantId }, select: { status: true } });
+}
+
 export function createRefreshToken(
   db: Prisma.TransactionClient,
   data: { userId: string; familyId: string; tokenHash: string; expiresAt: Date },
@@ -44,8 +62,25 @@ export function createRefreshToken(
 export function findRefreshToken(db: Prisma.TransactionClient, tokenHash: string) {
   return db.refreshToken.findUnique({
     where: { tokenHash },
-    select: { userId: true, familyId: true, user: { select: { tenantId: true } } },
+    select: {
+      id: true,
+      userId: true,
+      familyId: true,
+      rotatedAt: true,
+      expiresAt: true,
+      user: { select: { tenantId: true } },
+    },
   });
+}
+
+// True for the one caller that gets to replace this token.
+export async function markRotated(db: Prisma.TransactionClient, id: string): Promise<boolean> {
+  const now = new Date();
+  const { count } = await db.refreshToken.updateMany({
+    where: { id, rotatedAt: null, revokedAt: null, expiresAt: { gt: now } },
+    data: { rotatedAt: now },
+  });
+  return count === 1;
 }
 
 export function deleteRefreshTokensExpiredBefore(
@@ -63,4 +98,12 @@ export async function revokeFamily(db: Prisma.TransactionClient, familyId: strin
     data: { revokedAt: new Date() },
   });
   return count;
+}
+
+// Call only after writing the user row, or a session being created at the same moment survives.
+export function revokeUserSessions(db: Prisma.TransactionClient, userId: string) {
+  return db.refreshToken.updateMany({
+    where: { userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
 }
