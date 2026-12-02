@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, InjectOptions } from 'fastify';
 import { onTestFinished } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { loadEnv, type Env } from '../src/config/env.js';
+import type { PrismaClient } from '../src/generated/prisma/client.js';
+import { hashPassword } from '../src/modules/auth/password.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createRedis } from '../src/plugins/redis.js';
+import { createUser } from './factories.js';
 import { testDatabaseUrl, testRedisUrl } from './test-env.js';
 
 export function testEnv(overrides: Record<string, string> = {}): Env {
@@ -34,9 +38,8 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
 }
 
 // Behaves like a browser on the app's own origin: keeps cookies and sends what writes require.
-export function client(app: FastifyInstance) {
+export function client(app: FastifyInstance, origin = testEnv().APP_ORIGIN) {
   const cookies = new Map<string, string>();
-  const { APP_ORIGIN } = testEnv();
 
   async function request(options: InjectOptions) {
     const response = await app.inject({ ...options, cookies: Object.fromEntries(cookies) });
@@ -60,7 +63,7 @@ export function client(app: FastifyInstance) {
       method,
       url,
       headers: {
-        origin: APP_ORIGIN,
+        origin,
         'x-csrf-token': csrfToken,
         ...(body !== undefined && { 'content-type': 'application/json' }),
       },
@@ -69,4 +72,23 @@ export function client(app: FastifyInstance) {
   }
 
   return { get, send, cookies };
+}
+
+export const testPassword = randomUUID();
+
+// The factory's default hash cannot be verified, so accounts that log in are made here.
+export async function createLogin(
+  prisma: PrismaClient,
+  user: Omit<Parameters<typeof createUser>[1], 'passwordHash'>,
+) {
+  return createUser(prisma, { ...user, passwordHash: await hashPassword(testPassword) });
+}
+
+export async function signIn(app: FastifyInstance, email: string, origin?: string) {
+  const browser = client(app, origin);
+  const response = await browser.send('POST', '/api/auth/login', {
+    email,
+    password: testPassword,
+  });
+  return { browser, response };
 }

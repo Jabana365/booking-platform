@@ -7,3 +7,5 @@ allowBuilds:
   '@prisma/engines': true
   prisma: true
   esbuild: true
+  # Ships prebuilt binaries for Linux and macOS, so its install script has nothing to do.
+  argon2: false

@@ -2,6 +2,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Env } from './config/env.js';
 import type { PrismaClient } from './generated/prisma/client.js';
+import { authRoutes } from './modules/auth/controller.js';
+import { createAuthService } from './modules/auth/service.js';
+import { registerAuth } from './plugins/auth.js';
 import { registerErrorHandlers } from './plugins/errors.js';
 import { healthRoutes } from './plugins/health.js';
 import { registerSecurity } from './plugins/security.js';
@@ -27,8 +30,11 @@ export async function buildApp({
   registerErrorHandlers(app);
   registerValidation(app);
   await registerSecurity(app, env);
+  const authService = await createAuthService(env, prisma);
+  await registerAuth(app, env, authService);
   // Caddy forwards /api/* unchanged, so the routes carry the prefix themselves.
   await app.register(healthRoutes, { prefix: '/api', prisma, redis });
+  await app.register(authRoutes, { prefix: '/api/auth', env, authService });
 
   return app;
 }
