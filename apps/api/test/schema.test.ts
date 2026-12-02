@@ -88,6 +88,39 @@ describe('database schema', () => {
     ).rejects.toThrow(/foreign key/i);
   });
 
+  it('refuses to move a referenced slot or package to another tenant', async () => {
+    const own = await seedTenant();
+    await prisma.booking.create({ data: booking(own.tenant.id, own.slot.id) });
+    await expect(
+      prisma.slot.update({
+        where: { id: own.slot.id },
+        data: { tenantId: b.tenant.id, packageId: b.pkg.id },
+      }),
+    ).rejects.toThrow(/foreign key/i);
+    await expect(
+      prisma.package.update({ where: { id: own.pkg.id }, data: { tenantId: b.tenant.id } }),
+    ).rejects.toThrow(/foreign key/i);
+    await expect(
+      prisma.booking.findFirstOrThrow({ where: { slotId: own.slot.id } }),
+    ).resolves.toMatchObject({ tenantId: own.tenant.id });
+  });
+
+  it('refuses to move a package with inquiries to another tenant', async () => {
+    const pkg = await createPackage(prisma, a.tenant.id);
+    await prisma.inquiry.create({
+      data: {
+        tenantId: a.tenant.id,
+        packageId: pkg.id,
+        name: 'N',
+        email: 'n@example.com',
+        message: 'Hi',
+      },
+    });
+    await expect(
+      prisma.package.update({ where: { id: pkg.id }, data: { tenantId: b.tenant.id } }),
+    ).rejects.toThrow(/foreign key/i);
+  });
+
   it('rejects a staff user without a tenant and a super admin with one', async () => {
     await expect(prisma.user.create({ data: user(null, 'TENANT_STAFF') })).rejects.toThrow(
       /User_role_matches_tenant/,
