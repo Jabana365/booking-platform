@@ -1,0 +1,45 @@
+import {
+  idParamsSchema,
+  listBookingsQuerySchema,
+  noQuerySchema,
+  updateBookingStatusSchema,
+} from '@booking/shared';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { z } from 'zod';
+import type { PrismaClient } from '../../generated/prisma/client.js';
+import { memberOnly, tenantContext } from '../../plugins/auth.js';
+import { createBookingService } from './service.js';
+
+type IdParams = z.infer<typeof idParamsSchema>;
+
+export function bookingRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaClient }): void {
+  const serviceFor = (request: FastifyRequest) =>
+    createBookingService(prisma, tenantContext(request));
+
+  app.get<{ Querystring: z.infer<typeof listBookingsQuerySchema> }>(
+    '/tenant/bookings',
+    { preHandler: memberOnly, schema: { querystring: listBookingsQuerySchema } },
+    async (request) => serviceFor(request).list(request.query),
+  );
+
+  app.get<{ Params: IdParams }>(
+    '/tenant/bookings/:id',
+    { preHandler: memberOnly, schema: { params: idParamsSchema, querystring: noQuerySchema } },
+    async (request) => ({ booking: await serviceFor(request).get(request.params.id) }),
+  );
+
+  app.patch<{ Params: IdParams; Body: z.infer<typeof updateBookingStatusSchema> }>(
+    '/tenant/bookings/:id',
+    {
+      preHandler: memberOnly,
+      schema: {
+        params: idParamsSchema,
+        body: updateBookingStatusSchema,
+        querystring: noQuerySchema,
+      },
+    },
+    async (request) => ({
+      booking: await serviceFor(request).setStatus(request.params.id, request.body.status),
+    }),
+  );
+}

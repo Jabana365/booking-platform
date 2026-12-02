@@ -4,6 +4,7 @@ import type { Env } from './config/env.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { authRoutes } from './modules/auth/controller.js';
 import { createAuthService } from './modules/auth/service.js';
+import { bookingRoutes } from './modules/bookings/controller.js';
 import { packageRoutes } from './modules/packages/controller.js';
 import { slotRoutes } from './modules/slots/controller.js';
 import { staffRoutes } from './modules/staff/controller.js';
@@ -44,6 +45,7 @@ export async function buildApp({
   await app.register(staffRoutes, { prefix: '/api', prisma });
   await app.register(packageRoutes, { prefix: '/api', prisma });
   await app.register(slotRoutes, { prefix: '/api', prisma });
+  await app.register(bookingRoutes, { prefix: '/api', prisma });
   await app.register(storefrontRoutes, { prefix: '/api', prisma });
 
   return app;

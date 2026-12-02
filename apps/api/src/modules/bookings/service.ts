@@ -1,16 +1,56 @@
-import type { BookingConfirmationDto, createBookingSchema } from '@booking/shared';
+import type {
+  BookingConfirmationDto,
+  BookingDto,
+  BookingStatus,
+  createBookingSchema,
+  listBookingsQuerySchema,
+  updateBookingStatusSchema,
+} from '@booking/shared';
 import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
-import type { TenantScope } from '../../plugins/auth.js';
+import type { TenantContext, TenantScope } from '../../plugins/auth.js';
 import { writeAudit } from '../audit/repository.js';
 import { LostRace, retryOnLostRace } from '../slots/race.js';
 import { SlotRepository } from '../slots/repository.js';
 import { slotNotFound } from '../slots/service.js';
 import { isDuplicate } from '../tenants/repository.js';
 import { newReference } from './reference.js';
-import { BookingRepository } from './repository.js';
+import { BookingRepository, type BookingRecord } from './repository.js';
 
-const noPlaces = () => Object.assign(new Error('Not enough places left'), { statusCode: 409 });
+// CANCELLED and COMPLETED are final.
+const MOVES: Record<BookingStatus, readonly BookingStatus[]> = {
+  PENDING: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['CANCELLED', 'COMPLETED'],
+  CANCELLED: [],
+  COMPLETED: [],
+};
+
+const failure = (statusCode: number, message: string) =>
+  Object.assign(new Error(message), { statusCode });
+const noPlaces = () => failure(409, 'Not enough places left');
+const bookingNotFound = () => failure(404, 'Booking not found');
+
+function toBookingDto({ slot, ...booking }: BookingRecord): BookingDto {
+  return {
+    id: booking.id,
+    reference: booking.reference,
+    status: booking.status,
+    partySize: booking.partySize,
+    totalCents: booking.totalCents,
+    currency: booking.currency,
+    customerName: booking.customerName,
+    customerEmail: booking.customerEmail,
+    customerPhone: booking.customerPhone,
+    notes: booking.notes,
+    createdAt: booking.createdAt.toISOString(),
+    slot: {
+      id: slot.id,
+      startsAt: slot.startsAt.toISOString(),
+      packageId: slot.packageId,
+      packageTitle: slot.package.title,
+    },
+  };
+}
 
 // What a visitor does: no user is behind it, and the price is whatever the package costs now.
 export async function createBooking(
@@ -59,4 +99,65 @@ export async function createBooking(
       throw isDuplicate(error) ? new LostRace() : error;
     }),
   );
+}
+
+// What a member of the business does with its bookings.
+export function createBookingService(prisma: PrismaClient, context: TenantContext) {
+  const repository = new BookingRepository(prisma, context);
+
+  return {
+    async list({ status, cursor, limit }: z.infer<typeof listBookingsQuerySchema>) {
+      // Looked up within the tenant, so that another tenant's id says nothing about its rows.
+      const after = cursor === undefined ? undefined : await repository.findPosition(cursor);
+      if (after === null) throw failure(400, 'Unknown cursor');
+      // One row more than asked for shows whether there is a next page.
+      const rows = await repository.list({ status, after, take: limit + 1 });
+      const bookings = rows.slice(0, limit).map(toBookingDto);
+      return { bookings, nextCursor: rows.length > limit ? (bookings.at(-1)?.id ?? null) : null };
+    },
+
+    async get(id: string): Promise<BookingDto> {
+      const found = await repository.find(id);
+      if (!found) throw bookingNotFound();
+      return toBookingDto(found);
+    },
+
+    async setStatus(
+      id: string,
+      to: z.infer<typeof updateBookingStatusSchema>['status'],
+    ): Promise<BookingDto> {
+      return retryOnLostRace(() =>
+        prisma.$transaction(async (tx) => {
+          const bookings = new BookingRepository(tx, context);
+          const booking = await bookings.find(id);
+          if (!booking) throw bookingNotFound();
+          const from = booking.status;
+          if (from === to) return toBookingDto(booking);
+          if (!MOVES[from].includes(to)) {
+            throw failure(409, `Booking cannot move from ${from} to ${to}`);
+          }
+          if (to === 'COMPLETED' && booking.slot.startsAt > new Date()) {
+            throw failure(409, 'This slot has not started yet');
+          }
+          if (!(await bookings.moveStatus(id, from, to))) throw new LostRace();
+          if (to === 'CANCELLED') {
+            const slots = new SlotRepository(tx, context);
+            const slot = await slots.find(booking.slotId);
+            if (!slot || !(await slots.adjustBooked(slot, -booking.partySize))) {
+              throw new LostRace();
+            }
+          }
+          await writeAudit(tx, {
+            tenantId: context.tenantId,
+            actorUserId: context.userId,
+            action: 'booking.status_changed',
+            entityType: 'Booking',
+            entityId: id,
+            metadata: { from, to },
+          });
+          return toBookingDto({ ...booking, status: to });
+        }),
+      );
+    },
+  };
 }
