@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { loginSchema } from '@booking/shared';
 import { describe, expect, it } from 'vitest';
 import { EnvError, loadEnv, loadSeedEnv } from '../src/config/env.js';
 
@@ -224,6 +225,23 @@ describe('loadSeedEnv', () => {
     ['SUPERADMIN_BOOTSTRAP_PASSWORD', 'p'.repeat(129)],
   ])('rejects %s=%s', (name, value) => {
     expect(() => loadSeedEnv({ ...seed, [name]: value })).toThrow(new RegExp(name));
+  });
+
+  // A seeded account that login's own limits refuse could never be used.
+  it('rejects a 129 character seed password, which login would refuse', () => {
+    const password = 'p'.repeat(129);
+    const run = () => loadSeedEnv({ ...seed, SUPERADMIN_BOOTSTRAP_PASSWORD: password });
+    expect(loginSchema.safeParse({ email: seed.SUPERADMIN_EMAIL, password }).success).toBe(false);
+    expect(run).toThrow(/SUPERADMIN_BOOTSTRAP_PASSWORD/);
+    expect(run).not.toThrow(new RegExp(password));
+  });
+
+  it('rejects a seed email longer than login accepts', () => {
+    const email = `${'s3cret'.repeat(42)}@example.com`;
+    const run = () => loadSeedEnv({ ...seed, SUPERADMIN_EMAIL: email });
+    expect(loginSchema.safeParse({ email, password: 'x' }).success).toBe(false);
+    expect(run).toThrow(/SUPERADMIN_EMAIL/);
+    expect(run).not.toThrow(/s3cret/);
   });
 
   it('names every missing variable', () => {

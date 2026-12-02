@@ -1,4 +1,5 @@
 import { BlockList, isIP } from 'node:net';
+import { emailSchema, passwordSchema } from '@booking/shared';
 import { z } from 'zod';
 
 export class EnvError extends Error {}
@@ -95,8 +96,8 @@ const schema = z.object({
 
 const seedSchema = z.object({
   DATABASE_URL: databaseUrl,
-  SUPERADMIN_EMAIL: z.string().trim().toLowerCase().pipe(z.email()),
-  SUPERADMIN_BOOTSTRAP_PASSWORD: z.string().min(12).max(128),
+  SUPERADMIN_EMAIL: emailSchema,
+  SUPERADMIN_BOOTSTRAP_PASSWORD: passwordSchema,
 });
 
 export type Env = z.infer<typeof schema>;
