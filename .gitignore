@@ -1,0 +1,35 @@
+# deps / build output
+node_modules/
+.next/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.turbo/
+
+# env — only the example is tracked
+.env
+.env.*
+!.env.example
+
+# claude local settings
+.claude/settings.local.json
+
+# logs, dumps, uploads, keys
+*.log
+logs/
+*.dump
+backups/
+uploads/
+*.pem
+*.key
+
+# k6 / test output
+ops/k6/results/
+playwright-report/
+test-results/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
