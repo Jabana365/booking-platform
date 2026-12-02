@@ -1,0 +1,29 @@
+import type { FastifyError, FastifyInstance } from 'fastify';
+
+const clientErrorCodes: Record<number, string> = {
+  401: 'UNAUTHORIZED',
+  403: 'FORBIDDEN',
+  404: 'NOT_FOUND',
+  409: 'CONFLICT',
+  413: 'PAYLOAD_TOO_LARGE',
+  415: 'UNSUPPORTED_MEDIA_TYPE',
+  429: 'RATE_LIMITED',
+};
+
+export function registerErrorHandlers(app: FastifyInstance): void {
+  app.setNotFoundHandler((_request, reply) =>
+    reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Route not found' } }),
+  );
+
+  app.setErrorHandler<FastifyError>((error, request, reply) => {
+    const status = error.statusCode ?? 500;
+    if (status >= 400 && status < 500) {
+      const code = clientErrorCodes[status] ?? 'BAD_REQUEST';
+      return reply.code(status).send({ error: { code, message: error.message } });
+    }
+    request.log.error({ err: error }, 'request failed');
+    return reply
+      .code(status >= 500 ? status : 500)
+      .send({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+  });
+}

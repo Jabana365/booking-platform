@@ -1,0 +1,28 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import type { Redis } from 'ioredis';
+import type { Env } from './config/env.js';
+import type { PrismaClient } from './generated/prisma/client.js';
+import { registerErrorHandlers } from './plugins/errors.js';
+import { healthRoutes } from './plugins/health.js';
+
+export async function buildApp({
+  env,
+  prisma,
+  redis,
+}: {
+  env: Env;
+  prisma: PrismaClient;
+  redis: Redis;
+}): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: { level: env.LOG_LEVEL },
+    trustProxy: env.TRUST_PROXY.length > 0 ? env.TRUST_PROXY : false,
+  });
+
+  redis.on('error', (error) => app.log.warn({ err: error }, 'redis connection error'));
+  registerErrorHandlers(app);
+  // Caddy forwards /api/* unchanged, so the routes carry the prefix themselves.
+  await app.register(healthRoutes, { prefix: '/api', prisma, redis });
+
+  return app;
+}
