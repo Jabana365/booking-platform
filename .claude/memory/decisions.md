@@ -124,3 +124,10 @@
 **Alternatives considered:** MIT/Apache-2.0 (gives the project away); no license file (all rights reserved, but less explicit about what viewers may do).
 **Trade-offs accepted:** Not OSI "open source", so some contributors and companies avoid it. Copies taken under an earlier license keep that license if it is changed later.
 **Revisit when:** The user decides to open-source the project or sell it under a different model.
+
+## [2026-12-02] Each phase merges to main through a pull request
+**Context:** The user asked whether a branch per phase keeps the public history from looking piled up. After a local merge, GitHub's commit list still shows every commit in one stream.
+**Choice:** Keep one `phase-N-<name>` branch per phase and add one pull request per phase, merged with "Create a merge commit" and tagged `phase-N`; merged branches are kept. Replaces the local `--no-ff` merge step.
+**Alternatives considered:** Local merge only (no per-phase page on GitHub); squash merge (loses the step-by-step history).
+**Trade-offs accepted:** One extra step on GitHub per phase.
+**Revisit when:** The repo moves off GitHub.

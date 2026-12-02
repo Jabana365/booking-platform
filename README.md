@@ -35,7 +35,7 @@ The reasoning behind each choice, including rejected alternatives, is in
 ## Build log
 
 Phase 0 is committed directly to `main` as the root of the history. From Phase 1 on, each phase
-is developed on a branch, merged into `main` as one `--no-ff` merge commit and tagged `phase-N`.
+is developed on a branch, merged into `main` through a pull request as one merge commit and tagged `phase-N`.
 The commits inside a phase are small and ordered so the history reads as a walkthrough.
 
 | Phase | Scope | Status | Tag |
@@ -73,6 +73,6 @@ deploying it for a business or client, requires a separate agreement with the au
 ## Repository conventions
 
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org/) (`feat`, `fix`, `refactor`, `docs`, `chore`, `test`, `style`), one logical change per commit, and every commit builds and passes the checks that exist at that point.
-- **Phases:** each phase is developed on a `phase-N-<name>` branch and merged into `main` with `--no-ff`, then tagged `phase-N`.
+- **Phases:** each phase is developed on a `phase-N-<name>` branch and merged into `main` through a pull request with a merge commit, then tagged `phase-N`.
 - **Docs:** the README build log is updated in the last commit of each phase, `docs/BRIEF.md` holds the approved design, and `.claude/memory/decisions.md` holds the decision log.
 - **Secrets:** configuration comes from environment variables only. `.env.example` lists every variable; real `.env` files are never committed.

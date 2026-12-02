@@ -67,8 +67,8 @@ pnpm --filter api prisma migrate dev     # create/apply a migration
 ## Git workflow — public showcase repo
 This repo is public and read by employers and clients. The history is part of the deliverable.
 - **Never commit everything at once.** Work is committed per phase, in small logical commits.
-- **Commit only when the user asks.** At the end of each logical step, propose the commit (files + message); at the end of a phase, propose the full commit plan and wait for approval.
-- **Branches:** one `phase-N-<name>` branch per phase off `main`; merge into `main` with `git merge --no-ff` (merge message `feat: phase N — <name>`), then tag `phase-N`. The user runs `git push` and pushes tags themselves.
+- **Commit only when the user asks.** Approving a plan's commit list covers those commits only; otherwise propose each commit (files + message) and wait.
+- **Branches:** one `phase-N-<name>` branch per phase off `main`. Each phase reaches `main` through a pull request merged with "Create a merge commit" (title `feat: phase N — <name>`, never squash or rebase), then is tagged `phase-N`. Keep merged phase branches. The user runs `git push`, opens and merges the pull request, and pushes tags.
 - **Commits:** Conventional Commits, `type(scope): summary`, imperative, under about 70 chars, body explains why. One logical change per commit; every commit builds and passes the checks that exist at that point (no "WIP", no "fix typo" chains — squash those before the phase merge). Scopes: `api`, `web`, `shared`, `db`, `infra`, `ops`, `docs`, `repo`.
 - **Typical commit order inside a phase:** schema/migration → shared schemas → API module (with its tests) → web pages → infra → docs. Tests ship in the same commit as the code they cover.
 - **README is updated in the last commit of every phase** (`docs(readme): record phase N`): what was built, how it was verified (exact commands and measured results), key decisions, known limitations, and the phase's status row. Never write results that were not actually measured.
