@@ -1,4 +1,11 @@
 {
+  "permissions": {
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean:*)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       { "matcher": "*", "hooks": [ { "type": "command",
