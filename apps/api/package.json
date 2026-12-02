@@ -4,16 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "generate": "prisma generate",
+    "build": "prisma generate && tsc -p tsconfig.build.json",
+    "typecheck": "prisma generate && tsc --noEmit -p tsconfig.json",
+    "test": "prisma generate && vitest run"
   },
   "dependencies": {
     "@booking/shared": "workspace:*",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "prisma": "7.10.1",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   }

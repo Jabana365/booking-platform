@@ -5,6 +5,7 @@ dist/
 build/
 coverage/
 *.tsbuildinfo
+apps/api/src/generated/
 .turbo/
 
 # env — only the example is tracked

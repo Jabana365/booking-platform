@@ -1,3 +1,8 @@
 packages:
   - apps/*
   - packages/*
+
+# pnpm blocks dependency install scripts unless named here. Add one only after checking what it runs.
+allowBuilds:
+  '@prisma/engines': true
+  prisma: true
