@@ -173,3 +173,130 @@
 **Alternatives considered:** Unique per tenant (login would need the business slug or a picker); a separate membership table (many businesses per account, more moving parts in the MVP).
 **Trade-offs accepted:** Someone working for two businesses needs two addresses.
 **Revisit when:** a real user needs one login for several businesses (needs a migration and a change to login).
+
+## [2026-12-02] Every authenticated request is checked against the database
+**Context:** A 15 minute access token would otherwise outlive a logout, a disabled account, a suspended business or a role change.
+**Choice:** The access JWT (HS256, cookie only, `sub` and `sid` and `exp` required) only names a user and a session. Each request reads the account: the session must still be live, the user not disabled and the tenant active. Role and `tenantId` come from that read, never from the token.
+**Alternatives considered:** Trusting claims until expiry (revocation up to 15 minutes late); caching sessions in Redis (nothing authenticated is cached).
+**Trade-offs accepted:** At least one query per authenticated request.
+**Revisit when:** the load test shows this query is a bottleneck.
+
+## [2026-12-02] A refresh-token family is dead once any of its rows is revoked
+**Context:** A rotation running at the same moment as a revocation can leave its new row unrevoked, because the revoking statement does not see it.
+**Choice:** A session is live only while its family has rows and none is revoked. Disabling a user relies on this against a refresh in flight, since refresh takes no user row. A refresh refused for a disabled user, a suspended tenant or a half-revoked family revokes the family and writes `auth.refresh_refused` if anything was still unrevoked. A token replayed after the grace window revokes it as reuse (`auth.refresh_reuse`).
+**Alternatives considered:** Judging each token row on its own (the successor of a revoked session would keep working).
+**Trade-offs accepted:** Revoked rows must not be deleted while a sibling row is unrevoked and unexpired; cleanup waits until a row has been expired for a full refresh lifetime.
+**Revisit when:** sessions move out of this table.
+
+## [2026-12-02] A replay inside the grace window gets an access cookie only
+**Context:** Two tabs refreshing at once must not log the user out.
+**Choice:** Within `REFRESH_REUSE_GRACE_SECONDS` (default 10; 0 means none) a just-rotated token gets a new access cookie and no refresh cookie. Whoever rotated it holds the successor.
+**Alternatives considered:** Issuing a second successor (two live refresh tokens in one family, and reuse becomes harder to detect).
+**Trade-offs accepted:** Anyone replaying a just-rotated token in that window gets an access token that works for up to 15 minutes while the family stays live.
+**Revisit when:** the web client serializes refreshes and the window can shrink.
+
+## [2026-12-02] Whatever revokes all sessions writes the user row first
+**Context:** A login that had already verified an active account could commit a new session just after a suspension, a disable or a password change had revoked the others.
+**Choice:** Login and password change start their transaction with an `updateMany` on the user row, conditional on the verified password hash and `disabledAt: null`, then re-read the tenant status. Password change, staff disable and tenant suspension write the user row (suspension: every user row of the tenant, by touching `updatedAt`) before revoking tokens, so each side waits for the other. Tests hold a transaction open to prove it.
+**Alternatives considered:** `SELECT ... FOR UPDATE` (raw SQL); Serializable isolation with retries.
+**Trade-offs accepted:** One extra write per login; logins of one account queue on its row; `User.updatedAt` no longer means the profile changed.
+**Revisit when:** a new way to create or revoke sessions is added: it has to follow the same order.
+
+## [2026-12-02] Password change keeps the caller signed in and clears nothing on refusal
+**Context:** Changing a password must end other sessions without logging out the person doing it.
+**Choice:** Success revokes every family of the user and starts a new one for the caller. A wrong current password is 400. A 401 from this route leaves the cookies alone, unlike a refused refresh: with a double submit, the losing request could wipe the cookies the winning one had just set.
+**Alternatives considered:** Clearing cookies on every 401.
+**Trade-offs accepted:** A client can keep dead cookies until its next refresh is refused.
+**Revisit when:** the web client handles the session state itself.
+
+## [2026-12-02] CSRF token and Origin check on every unsafe request
+**Context:** Cookie authentication; `SameSite=Strict` alone does not cover a hostile page on the same site.
+**Choice:** Every method other than GET, HEAD and OPTIONS needs an allowed `Origin` and a valid `x-csrf-token` header (signed double submit; a body field is not accepted), login included. A route can opt out only with `config: { csrf: false }`; none does. Cookies are HttpOnly, Secure, SameSite=Strict, with `__Host-` / `__Secure-` name prefixes when `APP_ORIGIN` is https. A bearer header is not accepted.
+**Alternatives considered:** Relying on SameSite; the Origin check alone.
+**Trade-offs accepted:** Clients fetch `/api/auth/csrf` before writing. The token is not bound to a session.
+**Revisit when:** a caller cannot hold a token, such as a Stripe webhook (opt that route out and verify its signature).
+
+## [2026-12-02] Two places query tenant-owned tables without a TenantContext
+**Context:** Login runs before a tenant is known, and provisioning acts on any tenant.
+**Choice:** Only `modules/auth/repository.ts` (login and session lookup) and `modules/tenants/repository.ts` (SUPER_ADMIN provisioning, also used by the seed script to create the super admin, who has no tenant). `modules/tenants` checks the role in the service as well as in the route guard. The audit writer (`modules/audit`) takes no context either: it only inserts, with the `tenantId` the calling service gives it. That comes from the context, from a record the service read or created, or is `null` for the seed; the one value that starts as client input is the path id of a SUPER_ADMIN status change, used only after that tenant has been found. Everything else follows `modules/staff`: the controller calls `tenantContext(request)`, the repository takes the context at construction, no method accepts a tenant, and a miss is 404. A `TenantContext` must never lack a `tenantId`, because Prisma drops an undefined filter. The session-based one refuses only `null` and relies on the type of the database read to rule out `undefined`; the one built from the public slug (plan 3) must reject any missing `tenantId` at runtime.
+**Alternatives considered:** A shared unscoped repository (nothing would limit who uses it).
+**Trade-offs accepted:** The rule is held by review and tests, not by the type system.
+**Revisit when:** Row-Level Security arrives (Phase 3).
+
+## [2026-12-02] Argon2id at 19 MiB
+**Context:** The library default of 64 MiB a hash does not fit a 320 MiB API container under parallel logins.
+**Choice:** `memoryCost: 19456`, `timeCost: 2`, `parallelism: 1`; passwords 12 to 128 characters. Unknown emails are verified against a decoy hash so response time does not reveal which addresses exist.
+**Alternatives considered:** Library defaults.
+**Trade-offs accepted:** Less memory-hard than the default.
+**Revisit when:** the API gets more memory, or the load test shows hashing needs retuning.
+
+## [2026-12-02] Login stays unthrottled until plan 4
+**Context:** Rate limiting is its own plan.
+**Choice:** No limit yet on login, refresh, password change, staff creation, `/api/auth/csrf` or refused CSRF and Origin checks (a CSRF token failure logs a warning; an Origin refusal does not). Phase 1 is not merged or deployed before plan 4. Plan 4 must cover `/api/auth/password` as well as login: with a stolen access cookie it allows guessing the current password.
+**Alternatives considered:** A stopgap limiter now (replaced a few plans later).
+**Trade-offs accepted:** The branch is not safe to expose as it is.
+**Revisit when:** plan 4.
+
+## [2026-12-02] A change to the current state writes nothing
+**Context:** Repeated or concurrent PATCH requests for a tenant status or a staff account.
+**Choice:** Return 200 with the record, revoke nothing and write no audit row. The update is conditional on the state it changes from, so two identical requests record one change.
+**Alternatives considered:** Auditing every request (records changes that did not happen).
+**Trade-offs accepted:** Repeated requests leave no audit trace.
+**Revisit when:** attempts, not only changes, have to be audited.
+
+## [2026-12-02] The first super admin comes from an explicit seed step
+**Context:** No route can create the first account.
+**Choice:** `docker compose run --rm seed`, after `migrate`. Only that service receives `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD`; the api container never does, and both can be removed from the server env after first login. Running it again prints `exists` and never changes a password.
+**Alternatives considered:** Seeding at API start (the bootstrap password would live in the API process).
+**Trade-offs accepted:** One more manual step on a new server.
+**Revisit when:** more than one operator account is needed.
+
+## [2026-12-02] Stack checks that create accounts use a separate Compose project
+**Context:** Seeding the default project would leave accounts with unknown passwords in the local database.
+**Choice:** Run them as `COMPOSE_PROJECT_NAME=booking-verify` with throwaway values, then `down -v` for that project only. Image tags are shared between projects, so such a run also replaces the local `booking-*` images.
+**Alternatives considered:** Using the default project (pollutes `booking_pgdata`).
+**Trade-offs accepted:** Ports 80 and 443 and the fixed edge subnet allow one running stack at a time.
+**Revisit when:** a staging environment exists.
+
+## [2026-12-02] Names may not contain control characters
+**Context:** PostgreSQL refuses U+0000, which turned bad input into a 500, and silently replaces lone surrogates.
+**Choice:** `nameSchema` trims, allows 1 to 100 characters and rejects control characters and lone surrogates.
+**Alternatives considered:** Stripping them silently.
+**Trade-offs accepted:** Such names are refused.
+**Revisit when:** a real name is refused.
+
+## [2026-12-02] Open items after the auth plan
+Known limitations that are accepted for now. "By reading" means found in review and not reproduced.
+
+- No rate limiting until plan 4 (see above).
+- Two revocations touching the same token rows at once (suspend or disable against logout or reuse detection) could deadlock: one request gets 500, is rolled back, and succeeds on retry. By reading.
+- A password change already in flight can commit after a logout or reuse detection ended the caller's session, and then starts a new one. It needs the current password. By reading. Due in plan 4, together with throttling for login, refresh, password change and staff creation, and schemas for query strings.
+- Logout without a refresh cookie clears the cookies and answers 204 but revokes nothing, so the session behind the access token stays live.
+- `passwordSchema` accepts lone surrogates, which hash alike: another lone surrogate in the same place also verifies.
+- Rotated refresh-token rows are cleaned up only at login, so a session kept alive by refreshing grows by one row per rotation.
+- Two seed runs at the same moment: one fails on the unique email; running it again prints `exists`. By reading.
+- Errors that Fastify raises before routing, a malformed URL (400) and an over-long path parameter (414), have Fastify's own body: outside the API error shape and without the API's security headers, `Cache-Control` and CSP included. Only the 414 was reproduced through Caddy; the 400 against the API alone. A `frameworkErrors` handler would close it.
+- No route validates the query string, so unknown query parameters are ignored on every method, although the project rules say to reject unknown keys. Refresh and logout declare no body schema either, so a body sent to them is not validated.
+- An anonymous request with an invalid body to a protected route gets 400 rather than 401, because validation runs before the guard.
+- The tenant and staff lists are not paginated.
+- Creating staff with an address already in use returns 409, which tells an owner that the address has an account somewhere. It follows from globally unique emails.
+- The CSRF secret is not rotated at login or logout.
+- Request logs carry no user or tenant id.
+- Names made only of invisible characters pass.
+- CI has not run on this work. Argon2 in the runtime image has been exercised on linux/arm64 only.
+
+## [2026-12-02] Requirements for the web plan
+**Context:** Behaviour of the auth API that its browser client has to allow for.
+**Choice:**
+- A refused refresh clears both cookies, including ones another tab has just set. The client must refresh from one tab at a time, and must not treat one refused refresh as proof that another tab is signed out.
+- Two tabs loading for the first time can each receive a CSRF token while only one secret cookie survives. On a CSRF 403 (code `FORBIDDEN`, message `Invalid csrf token`) the client fetches the token again and retries once.
+**Alternatives considered:** Keeping the cookies on a refused refresh (the auth plan requires clearing them on every 401 from that route).
+**Trade-offs accepted:** A rare spurious sign-out until the client follows these rules.
+**Revisit when:** the web client is built.
+
+## [2026-12-02] A tenant's time zone is an IANA name
+**Context:** JavaScript and PostgreSQL both read the stored value. `Intl` accepts offsets, and PostgreSQL's `AT TIME ZONE` reads `+04:00` with the opposite sign: 12:00Z becomes 08:00, not 16:00.
+**Choice:** `createTenantSchema` accepts `UTC` (the default) or an IANA `Area/Location` name, refuses offsets and bare abbreviations, and stores the capitalisation `Temporal` gives, without swapping a current name for an old alias. In a browser without `Temporal` the schema only checks the name; the API parses it again.
+**Alternatives considered:** `Intl.DateTimeFormat().resolvedOptions()` (Node 26.14.0 turns `Asia/Kolkata` into `Asia/Calcutta` and `Europe/Kyiv` into `Europe/Kiev`); storing the value as sent.
+**Trade-offs accepted:** `Etc/GMT+4` passes as an IANA name; both sides read it as UTC-4. Node and PostgreSQL ship their own time zone data: all 554 names from the test database that the schema accepts were compared at four instants in 2026 and 2027, and one differed once (`America/Havana` in January 2027; tzdata 2026e in Node, 2026f in that PostgreSQL).
+**Revisit when:** times are computed in both places, or the time zone data of either is upgraded.

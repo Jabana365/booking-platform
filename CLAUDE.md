@@ -6,7 +6,7 @@
 > Approved brief and decisions: `docs/BRIEF.md`.
 
 **Goal:** Multi-tenant SaaS where travel/service businesses run a public booking storefront at `/t/<slug>` and manage inquiries, bookings and availability from a protected dashboard.
-**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation built (plan 1 of 5, see `docs/superpowers/plans/`); no auth or business features yet.
+**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation, then login, tenant provisioning and staff management in the API built (plans 1 and 2 of 5, see `docs/superpowers/plans/`); no web screens, booking features or rate limiting yet.
 **Live at:** not deployed
 
 ## Stack
@@ -53,10 +53,13 @@ pnpm build          # production build of all workspaces
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db redis   # dev services on localhost
 pnpm dev            # web + api dev servers
 pnpm --filter api prisma migrate dev                     # create/apply a migration
+pnpm --filter @booking/shared build && pnpm --filter api seed   # first SUPER_ADMIN, local database
 
 docker compose --profile tools build                     # full stack (needs .env)
 docker compose run --rm migrate && docker compose up -d --wait
+docker compose run --rm seed                             # first SUPER_ADMIN, after migrate; safe to repeat
 ```
+Both seed commands read `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` (12 to 128 characters) from the shell or `.env`.
 
 ## Project rules
 - **Tenant isolation is the top invariant.** `tenantId` comes only from the verified JWT or the resolved `/t/<slug>`, never from a request body, query, or param. Repositories are constructed with a `TenantContext` and must not expose an unscoped query for tenant-owned tables.

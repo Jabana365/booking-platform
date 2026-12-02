@@ -98,3 +98,21 @@
 **Fix:** Comments for empty variables sit on their own line; `env.test.ts` enforces it.
 **Prevention:** Test env templates with the tool that consumes them.
 
+## [2026-12-02] A login in flight survived the revocation of all sessions
+**Symptom:** A login answered 200 while a password change, disable or suspension was committing, and its session would work again on reactivation or outlive the old password.
+**Root cause:** The account was verified outside the transaction, and revoking only sees token rows already committed. Nothing made either side wait for the other.
+**Fix:** `holdAccount` writes the user row conditionally first (`apps/api/src/modules/auth/service.ts`); every revoke-all writes the user row before the tokens.
+**Prevention:** Keep that order for any new way to create or revoke sessions, and prove it with a held-transaction test (`whileUncommitted` in `apps/api/test/helpers.ts`).
+
+## [2026-12-02] Prisma drops a filter whose value is undefined
+**Symptom:** A signed access token without a session id matched any live session of the user.
+**Root cause:** `where: { familyId: undefined }` means no condition at all, not "no match".
+**Fix:** The JWT verifier requires `sub`, `sid` and `exp` (`apps/api/src/plugins/auth.ts`).
+**Prevention:** Never build a filter, and above all a `TenantContext`, from a value that can be undefined.
+
+## [2026-12-02] A stored offset meant opposite things to JavaScript and PostgreSQL
+**Symptom:** With time zone `+04:00`, 12:00Z was 16:00 in JavaScript and 08:00 from `AT TIME ZONE`.
+**Root cause:** The schema accepted whatever `Intl.DateTimeFormat` accepts and stored it as typed. PostgreSQL reads an offset string with the POSIX sign.
+**Fix:** Only `UTC` or `Area/Location` names, capitalised by `Temporal` (`packages/shared/src/tenants.ts`).
+**Prevention:** Check a value that two systems interpret against both of them.
+
