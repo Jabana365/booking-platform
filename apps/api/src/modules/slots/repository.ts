@@ -1,0 +1,65 @@
+import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
+import type { TenantScope } from '../../plugins/auth.js';
+
+// What a caller must have read in order to change a slot.
+export interface SlotVersion {
+  id: string;
+  version: number;
+}
+
+export class SlotRepository {
+  constructor(
+    private readonly db: PrismaClient | Prisma.TransactionClient,
+    private readonly scope: TenantScope,
+  ) {}
+
+  // Every write names the version it was based on, so it lands only if nobody wrote in between.
+  private unchanged({ id, version }: SlotVersion) {
+    return { id, tenantId: this.scope.tenantId, version };
+  }
+
+  find(id: string) {
+    return this.db.slot.findUnique({ where: { id, tenantId: this.scope.tenantId } });
+  }
+
+  listForPackage(packageId: string, from: Date, limit: number) {
+    return this.db.slot.findMany({
+      where: { tenantId: this.scope.tenantId, packageId, startsAt: { gte: from } },
+      orderBy: { startsAt: 'asc' },
+      take: limit,
+    });
+  }
+
+  create(data: { packageId: string; startsAt: Date; capacity: number }) {
+    const { packageId, startsAt, capacity } = data;
+    const { tenantId } = this.scope;
+    return this.db.slot.create({ data: { tenantId, packageId, startsAt, capacity } });
+  }
+
+  // These three answer false when the slot has moved on since it was read.
+  async setCapacity(slot: SlotVersion, capacity: number): Promise<boolean> {
+    const { count } = await this.db.slot.updateMany({
+      where: this.unchanged(slot),
+      data: { capacity, version: { increment: 1 } },
+    });
+    return count === 1;
+  }
+
+  async adjustBooked(slot: SlotVersion, delta: number): Promise<boolean> {
+    const { count } = await this.db.slot.updateMany({
+      where: this.unchanged(slot),
+      data: { booked: { increment: delta }, version: { increment: 1 } },
+    });
+    return count === 1;
+  }
+
+  async remove(slot: SlotVersion): Promise<boolean> {
+    const { count } = await this.db.slot.deleteMany({ where: this.unchanged(slot) });
+    return count === 1;
+  }
+
+  async hasBookings(slotId: string): Promise<boolean> {
+    const { tenantId } = this.scope;
+    return (await this.db.booking.count({ where: { tenantId, slotId }, take: 1 })) > 0;
+  }
+}
