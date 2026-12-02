@@ -22,6 +22,22 @@ export class SlotRepository {
     return this.db.slot.findUnique({ where: { id, tenantId: this.scope.tenantId } });
   }
 
+  // Open to the public: still to come, and in a package that is published.
+  findBookable(id: string, now: Date) {
+    const { tenantId } = this.scope;
+    return this.db.slot.findUnique({
+      where: { id, tenantId, startsAt: { gt: now }, package: { isPublished: true } },
+      select: {
+        id: true,
+        capacity: true,
+        booked: true,
+        version: true,
+        startsAt: true,
+        package: { select: { title: true, priceCents: true } },
+      },
+    });
+  }
+
   listForPackage(packageId: string, from: Date, limit: number) {
     return this.db.slot.findMany({
       where: { tenantId: this.scope.tenantId, packageId, startsAt: { gte: from } },
