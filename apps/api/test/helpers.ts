@@ -95,10 +95,12 @@ export async function signIn(app: FastifyInstance, email: string, origin?: strin
 
 // Makes a change in a transaction that stays open until the request under test is either waiting for
 // one of its locks or has already answered, then commits. `waited` says which of the two it was.
+// `meanwhile` runs just before the commit, to look at what others can see at that point.
 export async function whileUncommitted<T>(
   prisma: PrismaClient,
   change: (tx: Prisma.TransactionClient) => Promise<unknown>,
   start: () => Promise<T>,
+  meanwhile?: () => Promise<unknown>,
 ): Promise<{ response: T; waited: boolean }> {
   const { pending, waited } = await prisma.$transaction(
     async (tx) => {
@@ -119,6 +121,7 @@ export async function whileUncommitted<T>(
         },
         { timeout: 3000, interval: 10 },
       );
+      await meanwhile?.();
       return { pending, waited };
     },
     { timeout: 10_000 },

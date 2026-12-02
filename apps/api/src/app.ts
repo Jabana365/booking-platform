@@ -4,6 +4,7 @@ import type { Env } from './config/env.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { authRoutes } from './modules/auth/controller.js';
 import { createAuthService } from './modules/auth/service.js';
+import { staffRoutes } from './modules/staff/controller.js';
 import { tenantRoutes } from './modules/tenants/controller.js';
 import { registerAuth } from './plugins/auth.js';
 import { registerErrorHandlers } from './plugins/errors.js';
@@ -37,6 +38,7 @@ export async function buildApp({
   await app.register(healthRoutes, { prefix: '/api', prisma, redis });
   await app.register(authRoutes, { prefix: '/api/auth', env, authService });
   await app.register(tenantRoutes, { prefix: '/api/admin', prisma });
+  await app.register(staffRoutes, { prefix: '/api', prisma });
 
   return app;
 }
