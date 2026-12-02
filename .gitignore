@@ -6,6 +6,7 @@ build/
 coverage/
 *.tsbuildinfo
 apps/api/src/generated/
+next-env.d.ts
 .turbo/
 
 # env — only the example is tracked
