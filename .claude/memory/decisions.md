@@ -148,7 +148,7 @@
 
 ## [2026-12-02] Database-level tenant and integrity guarantees
 **Context:** Tenant isolation is enforced in repositories; a bug there should not be able to corrupt data.
-**Choice:** Composite `(tenantId, id)` foreign keys between tenant-owned tables; CHECK constraints for slot capacity, role/tenant pairing, positive party size, non-negative price, and customer fields being present unless anonymized. All timestamps are `timestamptz`.
+**Choice:** Composite `(tenantId, id)` foreign keys between tenant-owned tables, with updates of referenced keys restricted; CHECK constraints for slot capacity, role/tenant pairing, positive party size, non-negative price, and customer fields being present unless anonymized. All timestamps are `timestamptz`.
 **Alternatives considered:** Single-column foreign keys with application checks only.
 **Trade-offs accepted:** CHECK constraints live in migration SQL, which Prisma's schema does not show. Composite foreign keys do not restrict reads; RLS is still Phase 3.
 **Revisit when:** Prisma can express CHECK constraints.

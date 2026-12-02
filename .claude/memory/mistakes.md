@@ -86,3 +86,15 @@
 **Fix:** Write such files with the file editing tools.
 **Prevention:** Do not weaken the hook for this.
 
+## [2026-12-02] Composite tenant keys still let an UPDATE move rows across tenants
+**Symptom:** Changing a package's `tenantId` succeeded and carried its slots and bookings, with customer data, to the other tenant.
+**Root cause:** Prisma defaults relations to `onUpdate: Cascade`.
+**Fix:** `onUpdate: Restrict` on every relation (migration `restrict_key_updates`).
+**Prevention:** Set `onUpdate` explicitly on new relations; test updates across tenants, not only inserts.
+
+## [2026-12-02] Docker Compose reads a trailing comment as the value of an empty variable
+**Symptom:** An unfilled copy of `.env.example` passed Compose's required checks, with the comment text as the database password.
+**Root cause:** For `NAME=      # text`, Compose keeps `# text` as the value; Node's `loadEnvFile` reads it as empty.
+**Fix:** Comments for empty variables sit on their own line; `env.test.ts` enforces it.
+**Prevention:** Test env templates with the tool that consumes them.
+
