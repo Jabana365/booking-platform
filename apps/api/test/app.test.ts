@@ -1,10 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { loadEnv } from '../src/config/env.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createRedis } from '../src/plugins/redis.js';
-import { testDatabaseUrl, testRedisUrl } from './test-env.js';
+import { testEnv } from './helpers.js';
 
 // Nothing listens on port 1, so connections are refused.
 const unreachable = {
@@ -19,13 +18,7 @@ afterEach(async () => {
 });
 
 async function startApp(overrides: Record<string, string> = {}): Promise<FastifyInstance> {
-  const env = loadEnv({
-    NODE_ENV: 'test',
-    LOG_LEVEL: 'silent',
-    DATABASE_URL: testDatabaseUrl,
-    REDIS_URL: testRedisUrl,
-    ...overrides,
-  });
+  const env = testEnv(overrides);
   const prisma = createPrisma(env.DATABASE_URL, env.DB_POOL_MAX);
   const redis = createRedis(env.REDIS_URL);
   const app = await buildApp({ env, prisma, redis });

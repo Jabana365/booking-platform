@@ -45,6 +45,9 @@ jobs:
           POSTGRES_DB=ci
           DATABASE_URL=postgresql://ci:ci@db:5432/ci
           REDIS_URL=redis://redis:6379
+          APP_ORIGIN=http://localhost
+          JWT_ACCESS_SECRET=ci-throwaway-jwt-value-not-used-anywhere
+          COOKIE_SECRET=ci-throwaway-cookie-value-not-used-anywhere
           EOF
       - run: docker compose --profile tools build
       - run: docker compose run --rm migrate

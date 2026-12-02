@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { EnvError, loadEnv } from '../src/config/env.js';
+import { EnvError, loadEnv, loadSeedEnv } from '../src/config/env.js';
 
 const base = {
   NODE_ENV: 'test',
   DATABASE_URL: 'postgresql://u@localhost:5432/x',
   REDIS_URL: 'redis://localhost:6379',
+  APP_ORIGIN: 'http://localhost',
+  JWT_ACCESS_SECRET: 'j'.repeat(32),
+  COOKIE_SECRET: 'c'.repeat(32),
 };
 
 describe('loadEnv', () => {
@@ -15,6 +18,10 @@ describe('loadEnv', () => {
       DB_POOL_MAX: 15,
       LOG_LEVEL: 'info',
       TRUST_PROXY: [],
+      CORS_ORIGINS: [],
+      ACCESS_TOKEN_TTL: 900,
+      REFRESH_TOKEN_TTL_DAYS: 14,
+      REFRESH_REUSE_GRACE_SECONDS: 10,
     });
   });
 
@@ -34,12 +41,30 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...base, NODE_ENV: undefined })).toThrow(/NODE_ENV/);
   });
 
-  it.each(['true', '*', '0.0.0.0/0', '::/0', 'caddy', '10.0.0.0/99', '10.0.0.1/', '::1,true'])(
-    'rejects TRUST_PROXY=%s',
-    (value) => {
-      expect(() => loadEnv({ ...base, TRUST_PROXY: value })).toThrow(/TRUST_PROXY/);
-    },
-  );
+  it.each([
+    'true',
+    '*',
+    '0.0.0.0/0',
+    '::/0',
+    'caddy',
+    '10.0.0.0/99',
+    '10.0.0.1/',
+    '::1,true',
+    '0.0.0.0',
+    '::',
+    '0:0:0:0:0:0:0:0',
+    '0.0.0.0/1',
+    '10.0.0.0/7',
+    '2001:db8::/31',
+    '::ffff:0.0.0.0/96',
+    '::ffff:a00:1',
+  ])('rejects TRUST_PROXY=%s', (value) => {
+    expect(() => loadEnv({ ...base, TRUST_PROXY: value })).toThrow(/TRUST_PROXY/);
+  });
+
+  it.each(['10.0.0.0/8', '2001:db8::/32'])('accepts TRUST_PROXY=%s', (value) => {
+    expect(loadEnv({ ...base, TRUST_PROXY: value }).TRUST_PROXY).toEqual([value]);
+  });
 
   it('accepts a list of IPs and CIDRs', () => {
     expect(loadEnv({ ...base, TRUST_PROXY: '172.28.0.10/32, ::1' }).TRUST_PROXY).toEqual([
@@ -70,6 +95,155 @@ describe('loadEnv', () => {
   ])('rejects %s=%s', (name, value) => {
     expect(() => loadEnv({ ...base, [name]: value })).toThrow(new RegExp(name));
   });
+
+  it.each([
+    'https://book.example.com',
+    'http://localhost',
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+  ])('accepts APP_ORIGIN=%s', (value) => {
+    expect(loadEnv({ ...base, APP_ORIGIN: value }).APP_ORIGIN).toBe(value);
+  });
+
+  it.each([
+    'http://book.example.com',
+    'http://localhost.example.com',
+    'https://book.example.com/app',
+    'https://book.example.com/',
+    'book.example.com',
+    'ftp://localhost',
+  ])('rejects APP_ORIGIN=%s', (value) => {
+    expect(() => loadEnv({ ...base, APP_ORIGIN: value })).toThrow(/APP_ORIGIN/);
+  });
+
+  it('requires APP_ORIGIN', () => {
+    expect(() => loadEnv({ ...base, APP_ORIGIN: undefined })).toThrow(/APP_ORIGIN/);
+  });
+
+  it('accepts a list of extra origins', () => {
+    expect(
+      loadEnv({ ...base, CORS_ORIGINS: 'https://admin.example.com, http://localhost:3000' })
+        .CORS_ORIGINS,
+    ).toEqual(['https://admin.example.com', 'http://localhost:3000']);
+  });
+
+  it.each([
+    '*',
+    'https://admin.example.com,*',
+    'http://book.example.com',
+    'https://admin.example.com/app',
+  ])('rejects CORS_ORIGINS=%s', (value) => {
+    expect(() => loadEnv({ ...base, CORS_ORIGINS: value })).toThrow(/CORS_ORIGINS/);
+  });
+
+  describe.each(['JWT_ACCESS_SECRET', 'COOKIE_SECRET'])('%s', (name) => {
+    it.each([undefined, '', 's'.repeat(31)])('is rejected as %j', (value) => {
+      expect(() => loadEnv({ ...base, [name]: value })).toThrow(new RegExp(name));
+    });
+  });
+
+  it('requires the two secrets to differ, even when other variables are wrong', () => {
+    const shared = 's3cretvalue'.repeat(4);
+    const run = () =>
+      loadEnv({ ...base, JWT_ACCESS_SECRET: shared, COOKIE_SECRET: shared, REDIS_URL: '' });
+    expect(run).toThrow(/REDIS_URL[\s\S]*COOKIE_SECRET: must differ from JWT_ACCESS_SECRET/);
+    expect(run).not.toThrow(/s3cretvalue/);
+  });
+
+  it('names weak secrets without printing them', () => {
+    const run = () =>
+      loadEnv({ ...base, JWT_ACCESS_SECRET: 's3cretjwt', COOKIE_SECRET: 's3cretjar' });
+    expect(run).toThrow(/JWT_ACCESS_SECRET[\s\S]*COOKIE_SECRET/);
+    expect(run).not.toThrow(/s3cret/);
+  });
+
+  it.each([
+    ['15m', 900],
+    ['90s', 90],
+    ['60s', 60],
+    ['60m', 3600],
+  ])('reads ACCESS_TOKEN_TTL=%s as %i seconds', (value, seconds) => {
+    expect(loadEnv({ ...base, ACCESS_TOKEN_TTL: value }).ACCESS_TOKEN_TTL).toBe(seconds);
+  });
+
+  it.each(['2h', '15', 'm', '1.5m', '-5m', '59s', '61m'])('rejects ACCESS_TOKEN_TTL=%s', (value) => {
+    expect(() => loadEnv({ ...base, ACCESS_TOKEN_TTL: value })).toThrow(/ACCESS_TOKEN_TTL/);
+  });
+
+  it.each([
+    ['REFRESH_TOKEN_TTL_DAYS', 1],
+    ['REFRESH_TOKEN_TTL_DAYS', 90],
+    ['REFRESH_REUSE_GRACE_SECONDS', 0],
+    ['REFRESH_REUSE_GRACE_SECONDS', 60],
+  ] as const)('accepts %s=%i', (name, value) => {
+    expect(loadEnv({ ...base, [name]: String(value) })[name]).toBe(value);
+  });
+
+  it.each([
+    ['REFRESH_TOKEN_TTL_DAYS', '0'],
+    ['REFRESH_TOKEN_TTL_DAYS', '91'],
+    ['REFRESH_TOKEN_TTL_DAYS', '1.5'],
+    ['REFRESH_REUSE_GRACE_SECONDS', '-1'],
+    ['REFRESH_REUSE_GRACE_SECONDS', '61'],
+    ['REFRESH_REUSE_GRACE_SECONDS', 'abc'],
+  ])('rejects %s=%s', (name, value) => {
+    expect(() => loadEnv({ ...base, [name]: value })).toThrow(new RegExp(name));
+  });
+});
+
+describe('loadSeedEnv', () => {
+  const seed = {
+    DATABASE_URL: 'postgresql://u@localhost:5432/x',
+    SUPERADMIN_EMAIL: 'admin@example.com',
+    SUPERADMIN_BOOTSTRAP_PASSWORD: 'p'.repeat(12),
+  };
+
+  it('normalises the email, keeps the password as typed and returns nothing else', () => {
+    expect(
+      loadSeedEnv({
+        ...seed,
+        NODE_ENV: 'production',
+        SUPERADMIN_EMAIL: '  Admin@Example.COM ',
+        SUPERADMIN_BOOTSTRAP_PASSWORD: '  padded pass  ',
+      }),
+    ).toEqual({ ...seed, SUPERADMIN_BOOTSTRAP_PASSWORD: '  padded pass  ' });
+  });
+
+  it('accepts a 128 character password', () => {
+    const password = 'p'.repeat(128);
+    expect(
+      loadSeedEnv({ ...seed, SUPERADMIN_BOOTSTRAP_PASSWORD: password })
+        .SUPERADMIN_BOOTSTRAP_PASSWORD,
+    ).toBe(password);
+  });
+
+  it.each([
+    ['DATABASE_URL', 'mysql://h/x'],
+    ['SUPERADMIN_EMAIL', 'not-an-email'],
+    ['SUPERADMIN_BOOTSTRAP_PASSWORD', 'p'.repeat(11)],
+    ['SUPERADMIN_BOOTSTRAP_PASSWORD', 'p'.repeat(129)],
+  ])('rejects %s=%s', (name, value) => {
+    expect(() => loadSeedEnv({ ...seed, [name]: value })).toThrow(new RegExp(name));
+  });
+
+  it('names every missing variable', () => {
+    const run = () => loadSeedEnv({ SUPERADMIN_EMAIL: '' });
+    expect(run).toThrow(EnvError);
+    expect(run).toThrow(/DATABASE_URL/);
+    expect(run).toThrow(/SUPERADMIN_EMAIL/);
+    expect(run).toThrow(/SUPERADMIN_BOOTSTRAP_PASSWORD/);
+  });
+
+  it('never prints the values it rejects', () => {
+    const run = () =>
+      loadSeedEnv({
+        DATABASE_URL: 'mysql://s3cretdb@h/x',
+        SUPERADMIN_EMAIL: 's3cretmail',
+        SUPERADMIN_BOOTSTRAP_PASSWORD: 's3cretpw',
+      });
+    expect(run).toThrow(EnvError);
+    expect(run).not.toThrow(/s3cret/);
+  });
 });
 
 describe('.env.example', () => {
@@ -78,5 +252,10 @@ describe('.env.example', () => {
   it('has no comment where a value goes', () => {
     const template = readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
     expect(template.split('\n').filter((line) => /^\w+=\s*#/.test(line))).toEqual([]);
+  });
+
+  it('declares COOKIE_SECRET without a value', () => {
+    const template = readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
+    expect(template).toMatch(/^COOKIE_SECRET=$/m);
   });
 });

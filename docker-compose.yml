@@ -56,11 +56,23 @@ services:
     restart: unless-stopped
     logging: *logging
     mem_limit: 320m
-    env_file: .env
+    # Listed one by one, not env_file: variables the API does not read, such as the seed
+    # script's bootstrap password, must never reach this container.
     environment:
       NODE_ENV: production
       API_PORT: "4000"
       TRUST_PROXY: 172.28.0.10/32
+      LOG_LEVEL: ${LOG_LEVEL:-}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DB_POOL_MAX: ${DB_POOL_MAX:-}
+      REDIS_URL: ${REDIS_URL:?set REDIS_URL in .env}
+      APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
+      COOKIE_SECRET: ${COOKIE_SECRET:?set COOKIE_SECRET in .env}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-}
+      REFRESH_REUSE_GRACE_SECONDS: ${REFRESH_REUSE_GRACE_SECONDS:-}
     networks: [edge, data]
     depends_on:
       db:
