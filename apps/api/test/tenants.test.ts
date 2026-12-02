@@ -141,6 +141,7 @@ describe('creating a tenant', () => {
         contactEmail: body.contactEmail,
         timezone: 'UTC',
         currency: 'USD',
+        brandColor: null,
         createdAt: tenant.createdAt.toISOString(),
       },
       owner: {
@@ -240,6 +241,7 @@ describe('listing tenants', () => {
         contactEmail: tenant.contactEmail,
         timezone: 'UTC',
         currency: 'USD',
+        brandColor: null,
         createdAt: tenant.createdAt.toISOString(),
       });
     }
@@ -252,7 +254,17 @@ describe('mappers', () => {
     const tenant = await createTenant(prisma);
     const user = await createLogin(prisma, { tenantId: tenant.id, role: 'TENANT_STAFF' });
     expect(Object.keys(toTenantDto(tenant)).sort()).toEqual(
-      ['contactEmail', 'createdAt', 'currency', 'id', 'name', 'slug', 'status', 'timezone'].sort(),
+      [
+        'brandColor',
+        'contactEmail',
+        'createdAt',
+        'currency',
+        'id',
+        'name',
+        'slug',
+        'status',
+        'timezone',
+      ].sort(),
     );
     expect(toStaffDto({ ...user, disabledAt: new Date() })).toEqual({
       id: user.id,
@@ -287,6 +299,7 @@ describe('changing a tenant status', () => {
         contactEmail: tenant.contactEmail,
         timezone: 'UTC',
         currency: 'USD',
+        brandColor: null,
         createdAt: tenant.createdAt.toISOString(),
       },
     });

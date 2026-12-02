@@ -3,6 +3,13 @@ import type { TenantContext } from '../../plugins/auth.js';
 
 const omit = { passwordHash: true } satisfies Prisma.UserOmit;
 
+// All of the business record that its owner may change.
+export interface TenantProfile {
+  name?: string;
+  contactEmail?: string;
+  brandColor?: string | null;
+}
+
 // The tenant comes only from the context given at construction. No method takes one as an argument,
 // so a caller cannot ask about another tenant.
 export class StaffRepository {
@@ -18,6 +25,13 @@ export class StaffRepository {
 
   findTenant() {
     return this.db.tenant.findUniqueOrThrow({ where: { id: this.context.tenantId } });
+  }
+
+  updateTenant({ name, contactEmail, brandColor }: TenantProfile) {
+    return this.db.tenant.update({
+      where: { id: this.context.tenantId },
+      data: { name, contactEmail, brandColor },
+    });
   }
 
   list() {

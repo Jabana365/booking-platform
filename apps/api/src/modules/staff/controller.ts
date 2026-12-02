@@ -1,4 +1,10 @@
-import { createStaffSchema, idParamsSchema, updateStaffSchema } from '@booking/shared';
+import {
+  createStaffSchema,
+  idParamsSchema,
+  noQuerySchema,
+  updateProfileSchema,
+  updateStaffSchema,
+} from '@booking/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
@@ -12,6 +18,12 @@ export function staffRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaCl
   app.get('/tenant', { preHandler: memberOnly }, async (request) => ({
     tenant: await serviceFor(request).tenant(),
   }));
+
+  app.patch<{ Body: z.infer<typeof updateProfileSchema> }>(
+    '/tenant',
+    { preHandler: ownerOnly, schema: { body: updateProfileSchema, querystring: noQuerySchema } },
+    async (request) => ({ tenant: await serviceFor(request).updateProfile(request.body) }),
+  );
 
   app.get('/tenant/staff', { preHandler: ownerOnly }, async (request) => ({
     staff: await serviceFor(request).list(),

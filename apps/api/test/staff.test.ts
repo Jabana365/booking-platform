@@ -99,6 +99,7 @@ describe('the tenant profile', () => {
           contactEmail: tenant.contactEmail,
           timezone: 'UTC',
           currency: 'USD',
+          brandColor: null,
           createdAt: tenant.createdAt.toISOString(),
         },
       };

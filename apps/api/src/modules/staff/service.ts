@@ -1,4 +1,10 @@
-import type { createStaffSchema, Role, StaffDto, TenantDto } from '@booking/shared';
+import type {
+  createStaffSchema,
+  Role,
+  StaffDto,
+  TenantDto,
+  updateProfileSchema,
+} from '@booking/shared';
 import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { forbidden, type TenantContext } from '../../plugins/auth.js';
@@ -31,6 +37,28 @@ export function createStaffService(prisma: PrismaClient, context: TenantContext,
   return {
     async tenant(): Promise<TenantDto> {
       return toTenantDto(await repository.findTenant());
+    },
+
+    async updateProfile(changes: z.infer<typeof updateProfileSchema>): Promise<TenantDto> {
+      requireOwner();
+      return prisma.$transaction(async (tx) => {
+        const staff = new StaffRepository(tx, context);
+        const before = await staff.findTenant();
+        const fields = Object.entries(changes)
+          .filter(([key, value]) => before[key as keyof typeof changes] !== value)
+          .map(([key]) => key);
+        if (fields.length === 0) return toTenantDto(before);
+        const after = await staff.updateTenant(changes);
+        await writeAudit(tx, {
+          tenantId: context.tenantId,
+          actorUserId: context.userId,
+          action: 'tenant.profile_updated',
+          entityType: 'Tenant',
+          entityId: context.tenantId,
+          metadata: { fields },
+        });
+        return toTenantDto(after);
+      });
     },
 
     async list(): Promise<StaffDto[]> {

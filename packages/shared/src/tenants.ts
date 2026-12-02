@@ -70,6 +70,7 @@ export interface TenantDto {
   contactEmail: string;
   timezone: string;
   currency: string;
+  brandColor: string | null;
   createdAt: string;
 }
 

@@ -23,10 +23,19 @@ export function toTenantDto({
   contactEmail,
   timezone,
   currency,
+  brandColor,
   createdAt,
 }: Pick<
   Tenant,
-  'id' | 'slug' | 'name' | 'status' | 'contactEmail' | 'timezone' | 'currency' | 'createdAt'
+  | 'id'
+  | 'slug'
+  | 'name'
+  | 'status'
+  | 'contactEmail'
+  | 'timezone'
+  | 'currency'
+  | 'brandColor'
+  | 'createdAt'
 >): TenantDto {
   return {
     id,
@@ -36,6 +45,7 @@ export function toTenantDto({
     contactEmail,
     timezone,
     currency,
+    brandColor,
     createdAt: createdAt.toISOString(),
   };
 }

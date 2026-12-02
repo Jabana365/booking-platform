@@ -10,6 +10,7 @@ const tenantSelect = {
   contactEmail: true,
   timezone: true,
   currency: true,
+  brandColor: true,
   createdAt: true,
 } satisfies Prisma.TenantSelect;
 
