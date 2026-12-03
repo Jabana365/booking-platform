@@ -1,5 +1,6 @@
 import type {
   BookingConfirmationDto,
+  BookingCountsDto,
   BookingDto,
   BookingStatus,
   createBookingSchema,
@@ -108,12 +109,22 @@ export function createBookingService(prisma: PrismaClient, context: TenantContex
   const repository = new BookingRepository(prisma, context);
 
   return {
-    async list({ status, cursor, limit }: z.infer<typeof listBookingsQuerySchema>) {
+    // What waits for the business: requests to answer, and tours that are over to tick off.
+    async counts(): Promise<BookingCountsDto> {
+      const [pending, toComplete] = await Promise.all([
+        repository.count('PENDING'),
+        repository.count('CONFIRMED', new Date()),
+      ]);
+      return { pending, toComplete };
+    },
+
+    async list({ status, started, cursor, limit }: z.infer<typeof listBookingsQuerySchema>) {
       // Looked up within the tenant, so that another tenant's id says nothing about its rows.
       const after = cursor === undefined ? undefined : await repository.findPosition(cursor);
       if (after === null) throw failure(400, 'Unknown cursor');
       // One row more than asked for shows whether there is a next page.
-      const rows = await repository.list({ status, after, take: limit + 1 });
+      const startedBy = started === undefined ? undefined : new Date();
+      const rows = await repository.list({ status, startedBy, after, take: limit + 1 });
       const bookings = rows.slice(0, limit).map(toBookingDto);
       return { bookings, nextCursor: rows.length > limit ? (bookings.at(-1)?.id ?? null) : null };
     },

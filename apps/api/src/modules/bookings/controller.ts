@@ -22,6 +22,12 @@ export function bookingRoutes(app: FastifyInstance, { prisma }: { prisma: Prisma
     async (request) => serviceFor(request).list(request.query),
   );
 
+  app.get(
+    '/tenant/booking-counts',
+    { preHandler: memberOnly, schema: { querystring: noQuerySchema } },
+    async (request) => ({ counts: await serviceFor(request).counts() }),
+  );
+
   app.get<{ Params: IdParams }>(
     '/tenant/bookings/:id',
     { preHandler: memberOnly, schema: { params: idParamsSchema, querystring: noQuerySchema } },

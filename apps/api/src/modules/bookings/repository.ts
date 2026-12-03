@@ -47,12 +47,25 @@ export class BookingRepository {
     return this.db.booking.findUnique({ where: this.own(id), select });
   }
 
+  // Bookings whose slot had started by then.
+  private startedBy(when: Date) {
+    return { slot: { startsAt: { lte: when } } } satisfies Prisma.BookingWhereInput;
+  }
+
+  count(status: $Enums.BookingStatus, startedBy?: Date) {
+    return this.db.booking.count({
+      where: { tenantId: this.scope.tenantId, status, ...(startedBy && this.startedBy(startedBy)) },
+    });
+  }
+
   list({
     status,
+    startedBy,
     after,
     take,
   }: {
     status?: $Enums.BookingStatus;
+    startedBy?: Date;
     after?: ListPosition;
     take: number;
   }) {
@@ -60,6 +73,7 @@ export class BookingRepository {
       where: {
         tenantId: this.scope.tenantId,
         status,
+        ...(startedBy && this.startedBy(startedBy)),
         ...(after && {
           OR: [
             { createdAt: { lt: after.createdAt } },
