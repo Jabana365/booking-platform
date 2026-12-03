@@ -49,9 +49,6 @@ export function Shell({ children }: { children: ReactNode }) {
                 </Link>
               ))}
           </nav>
-          <span className="text-sm">
-            {user.name}, {owner ? 'owner' : 'staff'}
-          </span>
           <SignOut />
         </div>
       </header>
