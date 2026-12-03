@@ -29,3 +29,8 @@ export const inquiryStatus: Record<InquiryStatus, { label: string; classes: stri
   IN_PROGRESS: { label: 'In progress', classes: bookingStatus.CONFIRMED.classes },
   CLOSED: { label: 'Closed', classes: bookingStatus.COMPLETED.classes },
 };
+
+export const tourStatus = {
+  published: { label: 'Published', classes: bookingStatus.CONFIRMED.classes },
+  hidden: { label: 'Hidden', classes: bookingStatus.COMPLETED.classes },
+};
