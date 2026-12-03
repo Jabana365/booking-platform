@@ -10,7 +10,7 @@ import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import type { TenantContext, TenantScope } from '../../plugins/auth.js';
 import { writeAudit } from '../audit/repository.js';
-import { LostRace, retryOnLostRace } from '../slots/race.js';
+import { inTurn, LostRace, retryOnLostRace } from '../slots/race.js';
 import { SlotRepository } from '../slots/repository.js';
 import { slotNotFound } from '../slots/service.js';
 import { isDuplicate } from '../tenants/repository.js';
@@ -93,11 +93,13 @@ export async function createBooking(
       };
     });
 
-  return retryOnLostRace(() =>
-    attempt().catch((error: unknown) => {
-      // The only unique value a booking brings is its random reference: draw another.
-      throw isDuplicate(error) ? new LostRace() : error;
-    }),
+  return inTurn(slotId, () =>
+    retryOnLostRace(() =>
+      attempt().catch((error: unknown) => {
+        // The only unique value a booking brings is its random reference: draw another.
+        throw isDuplicate(error) ? new LostRace() : error;
+      }),
+    ),
   );
 }
 
@@ -126,38 +128,44 @@ export function createBookingService(prisma: PrismaClient, context: TenantContex
       id: string,
       to: z.infer<typeof updateBookingStatusSchema>['status'],
     ): Promise<BookingDto> {
-      return retryOnLostRace(() =>
-        prisma.$transaction(async (tx) => {
-          const bookings = new BookingRepository(tx, context);
-          const booking = await bookings.find(id);
-          if (!booking) throw bookingNotFound();
-          const from = booking.status;
-          if (from === to) return toBookingDto(booking);
-          if (!MOVES[from].includes(to)) {
-            throw failure(409, `Booking cannot move from ${from} to ${to}`);
-          }
-          if (to === 'COMPLETED' && booking.slot.startsAt > new Date()) {
-            throw failure(409, 'This slot has not started yet');
-          }
-          if (!(await bookings.moveStatus(id, from, to))) throw new LostRace();
-          if (to === 'CANCELLED') {
-            const slots = new SlotRepository(tx, context);
-            const slot = await slots.find(booking.slotId);
-            if (!slot || !(await slots.adjustBooked(slot, -booking.partySize))) {
-              throw new LostRace();
+      const change = () =>
+        retryOnLostRace(() =>
+          prisma.$transaction(async (tx) => {
+            const bookings = new BookingRepository(tx, context);
+            const booking = await bookings.find(id);
+            if (!booking) throw bookingNotFound();
+            const from = booking.status;
+            if (from === to) return toBookingDto(booking);
+            if (!MOVES[from].includes(to)) {
+              throw failure(409, `Booking cannot move from ${from} to ${to}`);
             }
-          }
-          await writeAudit(tx, {
-            tenantId: context.tenantId,
-            actorUserId: context.userId,
-            action: 'booking.status_changed',
-            entityType: 'Booking',
-            entityId: id,
-            metadata: { from, to },
-          });
-          return toBookingDto({ ...booking, status: to });
-        }),
-      );
+            if (to === 'COMPLETED' && booking.slot.startsAt > new Date()) {
+              throw failure(409, 'This slot has not started yet');
+            }
+            if (!(await bookings.moveStatus(id, from, to))) throw new LostRace();
+            if (to === 'CANCELLED') {
+              const slots = new SlotRepository(tx, context);
+              const slot = await slots.find(booking.slotId);
+              if (!slot || !(await slots.adjustBooked(slot, -booking.partySize))) {
+                throw new LostRace();
+              }
+            }
+            await writeAudit(tx, {
+              tenantId: context.tenantId,
+              actorUserId: context.userId,
+              action: 'booking.status_changed',
+              entityType: 'Booking',
+              entityId: id,
+              metadata: { from, to },
+            });
+            return toBookingDto({ ...booking, status: to });
+          }),
+        );
+      if (to !== 'CANCELLED') return change();
+      // Cancelling writes to the slot, so it queues with the slot's other writers.
+      const target = await repository.find(id);
+      if (!target) throw bookingNotFound();
+      return inTurn(target.slotId, change);
     },
   };
 }

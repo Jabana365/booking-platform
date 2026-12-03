@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { newReference } from '../src/modules/bookings/reference.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createBooking, createPackage, createSlot, createTenant } from './factories.js';
-import { client, startApp } from './helpers.js';
+import { business, client, startApp } from './helpers.js';
 import { testDatabaseUrl } from './test-env.js';
 
 // The real generator, which one test makes repeat itself.
@@ -99,6 +99,9 @@ describe('booking a slot', () => {
   it.each([
     { capacity: 5, requests: 20, party: 1, winners: 5 },
     { capacity: 7, requests: 10, party: 3, winners: 2 },
+    // Far more at once than any one attempt could outlast by retrying.
+    { capacity: 60, requests: 60, party: 1, winners: 60 },
+    { capacity: 60, requests: 90, party: 1, winners: 60 },
   ])(
     'sells exactly what exists when $requests parties of $party want $capacity places',
     async ({ capacity, requests, party, winners }) => {
@@ -120,6 +123,26 @@ describe('booking a slot', () => {
       expect(await auditOf(tenant.id)).toHaveLength(winners);
     },
   );
+
+  it('lets the business cancel and resize a slot in the middle of a rush', async () => {
+    const app = await startApp();
+    const { tenant, owner } = await business(app, prisma);
+    const pkg = await createPackage(prisma, tenant.id, 'safari', true);
+    const slot = await createSlot(prisma, tenant.id, pkg.id, 100);
+    expect((await book(app, tenant.slug, order(slot.id))).statusCode).toBe(201);
+    const [earlier] = await bookingsOf(tenant.id);
+
+    const rush = Array.from({ length: 90 }, () => book(app, tenant.slug, order(slot.id)));
+    const [resized, cancelled, ...booked] = await Promise.all([
+      owner.browser.send('PATCH', `/api/tenant/slots/${slot.id}`, { capacity: 95 }),
+      owner.browser.send('PATCH', `/api/tenant/bookings/${earlier?.id}`, { status: 'CANCELLED' }),
+      ...rush,
+    ]);
+
+    expect([resized?.statusCode, cancelled?.statusCode]).toEqual([200, 200]);
+    expect(booked.map(({ statusCode }) => statusCode)).toEqual(Array(90).fill(201));
+    expect(await slotRow(slot.id)).toMatchObject({ booked: 90, capacity: 95 });
+  });
 
   it('tries again when a reference is already taken', async () => {
     const app = await startApp();

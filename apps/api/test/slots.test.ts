@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { SlotDto } from '@booking/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { LostRace, retryOnLostRace } from '../src/modules/slots/race.js';
+import { inTurn, LostRace, retryOnLostRace } from '../src/modules/slots/race.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createBooking, createPackage, createSlot } from './factories.js';
 import { business, startApp, whileUncommitted } from './helpers.js';
@@ -58,6 +58,44 @@ describe('retryOnLostRace', () => {
     });
     await expect(retryOnLostRace(attempt)).rejects.toThrow('broken');
     expect(attempt).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('inTurn', () => {
+  // Resolves when told to, and records the order in which work began and ended.
+  function work(log: string[], name: string) {
+    const gate = Promise.withResolvers<string>();
+    const run = async () => {
+      log.push(`${name} began`);
+      const value = await gate.promise;
+      log.push(`${name} ended`);
+      return value;
+    };
+    return { run, gate };
+  }
+
+  it('runs one at a time per key and side by side across keys', async () => {
+    const log: string[] = [];
+    const [first, second, other] = [work(log, 'first'), work(log, 'second'), work(log, 'other')];
+    const results = [inTurn('a', first.run), inTurn('a', second.run), inTurn('b', other.run)];
+
+    await vi.waitFor(() => expect(log).toEqual(['first began', 'other began']));
+    first.gate.resolve('1');
+    await vi.waitFor(() => expect(log).toContain('second began'));
+    second.gate.resolve('2');
+    other.gate.resolve('3');
+
+    await expect(Promise.all(results)).resolves.toEqual(['1', '2', '3']);
+  });
+
+  it('lets the next one run after a failure', async () => {
+    const failed = inTurn('c', async () => {
+      throw new Error('broken');
+    });
+    const next = inTurn('c', async () => 'fine');
+
+    await expect(failed).rejects.toThrow('broken');
+    await expect(next).resolves.toBe('fine');
   });
 });
 

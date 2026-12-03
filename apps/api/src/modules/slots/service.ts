@@ -6,7 +6,7 @@ import { writeAudit } from '../audit/repository.js';
 import { PackageRepository } from '../packages/repository.js';
 import { packageNotFound } from '../packages/service.js';
 import { isDuplicate } from '../tenants/repository.js';
-import { LostRace, retryOnLostRace } from './race.js';
+import { inTurn, LostRace, retryOnLostRace } from './race.js';
 import { SlotRepository } from './repository.js';
 
 const MAX_YEARS_AHEAD = 5;
@@ -87,34 +87,38 @@ export function createSlotService(prisma: PrismaClient, context: TenantContext) 
     },
 
     async setCapacity(id: string, capacity: number): Promise<SlotDto> {
-      return retryOnLostRace(() =>
-        prisma.$transaction(async (tx) => {
-          const slots = new SlotRepository(tx, context);
-          const slot = await slots.find(id);
-          if (!slot) throw slotNotFound();
-          if (slot.capacity === capacity) return toSlotDto(slot);
-          if (capacity < slot.booked) {
-            throw conflict('Capacity cannot be below the places already booked');
-          }
-          if (!(await slots.setCapacity(slot, capacity))) throw new LostRace();
-          const metadata = { from: slot.capacity, to: capacity };
-          await writeAudit(tx, { ...audit('slot.capacity_changed', id), metadata });
-          return toSlotDto({ ...slot, capacity });
-        }),
+      return inTurn(id, () =>
+        retryOnLostRace(() =>
+          prisma.$transaction(async (tx) => {
+            const slots = new SlotRepository(tx, context);
+            const slot = await slots.find(id);
+            if (!slot) throw slotNotFound();
+            if (slot.capacity === capacity) return toSlotDto(slot);
+            if (capacity < slot.booked) {
+              throw conflict('Capacity cannot be below the places already booked');
+            }
+            if (!(await slots.setCapacity(slot, capacity))) throw new LostRace();
+            const metadata = { from: slot.capacity, to: capacity };
+            await writeAudit(tx, { ...audit('slot.capacity_changed', id), metadata });
+            return toSlotDto({ ...slot, capacity });
+          }),
+        ),
       );
     },
 
     async remove(id: string): Promise<void> {
       try {
-        await retryOnLostRace(() =>
-          prisma.$transaction(async (tx) => {
-            const slots = new SlotRepository(tx, context);
-            const slot = await slots.find(id);
-            if (!slot) throw slotNotFound();
-            if (await slots.hasBookings(id)) throw hasBookings();
-            if (!(await slots.remove(slot))) throw new LostRace();
-            await writeAudit(tx, audit('slot.deleted', id));
-          }),
+        await inTurn(id, () =>
+          retryOnLostRace(() =>
+            prisma.$transaction(async (tx) => {
+              const slots = new SlotRepository(tx, context);
+              const slot = await slots.find(id);
+              if (!slot) throw slotNotFound();
+              if (await slots.hasBookings(id)) throw hasBookings();
+              if (!(await slots.remove(slot))) throw new LostRace();
+              await writeAudit(tx, audit('slot.deleted', id));
+            }),
+          ),
         );
       } catch (error) {
         // A booking committed after the check: the foreign key refuses the delete.
