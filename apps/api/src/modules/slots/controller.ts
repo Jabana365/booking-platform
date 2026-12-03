@@ -4,6 +4,7 @@ import {
   listDeparturesQuerySchema,
   listSlotsQuerySchema,
   noQuerySchema,
+  repeatSlotsSchema,
   updateSlotSchema,
 } from '@booking/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -44,6 +45,18 @@ export function slotRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaCli
     async (request, reply) => {
       const slot = await serviceFor(request).create(request.params.id, request.body);
       return reply.code(201).send({ slot });
+    },
+  );
+
+  app.post<{ Params: IdParams; Body: z.infer<typeof repeatSlotsSchema> }>(
+    '/tenant/packages/:id/slots/repeat',
+    {
+      preHandler: memberOnly,
+      schema: { params: idParamsSchema, body: repeatSlotsSchema, querystring: noQuerySchema },
+    },
+    async (request, reply) => {
+      const series = await serviceFor(request).repeat(request.params.id, request.body);
+      return reply.code(201).send({ series });
     },
   );
 

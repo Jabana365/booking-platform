@@ -92,6 +92,16 @@ export class SlotRepository {
     return this.db.slot.create({ data: { tenantId, packageId, startsAt, capacity } });
   }
 
+  // Dates that exist already are left as they are. Answers how many were new.
+  async createMany(packageId: string, startsAt: Date[], capacity: number): Promise<number> {
+    const { tenantId } = this.scope;
+    const { count } = await this.db.slot.createMany({
+      data: startsAt.map((at) => ({ tenantId, packageId, startsAt: at, capacity })),
+      skipDuplicates: true,
+    });
+    return count;
+  }
+
   // These three answer false when the slot has moved on since it was read.
   async setCapacity(slot: SlotVersion, capacity: number): Promise<boolean> {
     const { count } = await this.db.slot.updateMany({
