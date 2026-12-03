@@ -10,7 +10,7 @@ import type { TenantContext, TenantScope } from '../../plugins/auth.js';
 import { writeAudit } from '../audit/repository.js';
 import { sentOtherwise } from '../bookings/service.js';
 import { OutboxRepository } from '../email/repository.js';
-import { inquiryForBusiness } from '../email/templates.js';
+import { inquiryForBusiness, questionsWaiting } from '../email/templates.js';
 import { PackageRepository } from '../packages/repository.js';
 import { packageNotFound } from '../packages/service.js';
 import { LostRace, retryOnLostRace } from '../slots/race.js';
@@ -18,7 +18,8 @@ import { isDuplicate } from '../tenants/repository.js';
 import { InquiryRepository, type InquiryRecord } from './repository.js';
 
 // Anybody can ask, as often as the limits on requests let them, and every business's mail leaves
-// through one account. Past this many in an hour a question only waits on the dashboard.
+// through one account. Past this many in an hour a question only waits on the dashboard, and the
+// business is told once an hour that some do.
 const MAILED_PER_HOUR = 20;
 const HOUR = 60 * 60_000;
 
@@ -44,6 +45,7 @@ function toInquiryDto({ package: about, ...inquiry }: InquiryRecord): InquiryDto
 export async function createInquiry(
   prisma: PrismaClient,
   scope: TenantScope,
+  origin: string,
   { packageSlug, ...question }: z.infer<typeof createInquirySchema>,
   key?: string,
 ): Promise<void> {
@@ -78,8 +80,15 @@ export async function createInquiry(
       });
       // This question is among those counted.
       const anHourAgo = new Date(Date.now() - HOUR);
-      if ((await inquiries.countSince(anHourAgo, MAILED_PER_HOUR + 1)) > MAILED_PER_HOUR) return;
+      const asked = await inquiries.countSince(anHourAgo, MAILED_PER_HOUR + 1);
       const outbox = new OutboxRepository(tx, scope);
+      if (asked > MAILED_PER_HOUR) {
+        if (await outbox.claimQuestionNotice(anHourAgo)) {
+          const link = `${origin}/dashboard/inquiries`;
+          await outbox.add(questionsWaiting(await outbox.business(), link));
+        }
+        return;
+      }
       await outbox.add(
         inquiryForBusiness(await outbox.business(), {
           name: question.name,

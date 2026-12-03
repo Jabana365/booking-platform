@@ -3,7 +3,7 @@
 
 export interface Mail {
   toEmail: string;
-  replyTo: string;
+  replyTo: string | null;
   subject: string;
   html: string;
   text: string;
@@ -169,6 +169,19 @@ export function inquiryForBusiness(business: Business, question: Question): Mail
         ['Tour', question.packageTitle],
         ['Message', question.message],
       ],
+    ]),
+  };
+}
+
+export function questionsWaiting(business: Business, link: string): Mail {
+  return {
+    toEmail: business.contactEmail,
+    replyTo: null,
+    subject: 'More questions are waiting on your dashboard',
+    ...bodies([
+      'Your page has been asked many questions in the past hour. All of them are kept, but they are no longer mailed one by one.',
+      `Read them: ${link}`,
+      'While this goes on, you are told at most once an hour.',
     ]),
   };
 }

@@ -43,17 +43,19 @@ enum OutboxStatus {
 }
 
 model Tenant {
-  id           String       @id @default(uuid(7)) @db.Uuid
-  slug         String       @unique
-  name         String
-  status       TenantStatus @default(ACTIVE)
-  contactEmail String
-  timezone     String       @default("UTC")
-  currency     String       @default("USD")
-  brandColor   String?
-  logoUrl      String?
-  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+  id               String       @id @default(uuid(7)) @db.Uuid
+  slug             String       @unique
+  name             String
+  status           TenantStatus @default(ACTIVE)
+  contactEmail     String
+  timezone         String       @default("UTC")
+  currency         String       @default("USD")
+  brandColor       String?
+  logoUrl          String?
+  // When the business was last told that questions are waiting unmailed.
+  questionNoticeAt DateTime?    @db.Timestamptz(3)
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @db.Timestamptz(3)
 
   users     User[]
   packages  Package[]

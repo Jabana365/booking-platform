@@ -16,6 +16,19 @@ export class OutboxRepository {
     });
   }
 
+  // True for the one caller who may now tell the business that questions are waiting, which is
+  // whoever first finds that it was not told since then.
+  async claimQuestionNotice(since: Date) {
+    const { count } = await this.db.tenant.updateMany({
+      where: {
+        id: this.scope.tenantId,
+        OR: [{ questionNoticeAt: null }, { questionNoticeAt: { lte: since } }],
+      },
+      data: { questionNoticeAt: new Date() },
+    });
+    return count === 1;
+  }
+
   // Fields are picked one by one, so that nothing handed in can set the tenant or the status.
   add({ toEmail, replyTo, subject, html, text }: Mail) {
     return this.db.emailOutbox.create({

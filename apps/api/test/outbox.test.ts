@@ -184,20 +184,57 @@ describe('a question', () => {
       })),
     });
 
+  const NOTICE = 'More questions are waiting on your dashboard';
+
   // Anybody can ask, and every business's mail leaves through one account.
-  it('is mailed up to the twentieth in an hour, and after that only kept', async () => {
+  it('is mailed up to the twentieth in an hour, and after that the business is told once', async () => {
+    const app = await startApp();
+    const { tenant, contactEmail } = await shop(app);
+    await askedAlready(tenant.id, 19, 59);
+    const unmailed = { ...asked, name: 'Zed Unmailed', message: 'See http://evil.example/x' };
+
+    expect((await post(app, tenant.slug, 'inquiries', asked)).statusCode).toBe(201);
+    expect(await mails(tenant.id)).toMatchObject([{ subject: 'New question from your page' }]);
+    for (let n = 0; n < 3; n += 1) {
+      expect((await post(app, tenant.slug, 'inquiries', unmailed)).statusCode).toBe(201);
+    }
+
+    const rows = await mails(tenant.id);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ toEmail: contactEmail, replyTo: null, subject: NOTICE });
+    expect(rows[1]?.text).toContain('http://localhost/dashboard/inquiries');
+    expect(`${rows[1]?.text} ${rows[1]?.html}`).not.toMatch(/Zed|evil|omar/);
+    expect(await prisma.inquiry.count({ where: { tenantId: tenant.id } })).toBe(23);
+    const where = { tenantId: tenant.id, action: 'inquiry.created' };
+    expect(await prisma.auditLog.count({ where })).toBe(4);
+  });
+
+  it.each([
+    [61, [NOTICE]],
+    [59, []],
+  ])('is told of again an hour after the last time, not sooner (%i minutes)', async (ago, told) => {
     const app = await startApp();
     const { tenant } = await shop(app);
-    await askedAlready(tenant.id, 19, 59);
+    const questionNoticeAt = new Date(Date.now() - ago * 60_000);
+    await prisma.tenant.update({ where: { id: tenant.id }, data: { questionNoticeAt } });
+    await askedAlready(tenant.id, 25, 1);
 
     expect((await post(app, tenant.slug, 'inquiries', asked)).statusCode).toBe(201);
-    expect(await mails(tenant.id)).toHaveLength(1);
-    expect((await post(app, tenant.slug, 'inquiries', asked)).statusCode).toBe(201);
 
-    expect(await mails(tenant.id)).toHaveLength(1);
-    expect(await prisma.inquiry.count({ where: { tenantId: tenant.id } })).toBe(21);
-    const where = { tenantId: tenant.id, action: 'inquiry.created' };
-    expect(await prisma.auditLog.count({ where })).toBe(2);
+    expect((await mails(tenant.id)).map((row) => row.subject)).toEqual(told);
+  });
+
+  it('is told of once when several past the limit arrive together', async () => {
+    const app = await startApp();
+    const { tenant } = await shop(app);
+    await askedAlready(tenant.id, 20, 1);
+
+    const sent = await Promise.all(
+      Array.from({ length: 6 }, () => post(app, tenant.slug, 'inquiries', asked)),
+    );
+
+    expect(sent.map((response) => response.statusCode)).toEqual(Array(6).fill(201));
+    expect((await mails(tenant.id)).map((row) => row.subject)).toEqual([NOTICE]);
   });
 
   it('is mailed whatever was asked before that hour, or of another business', async () => {

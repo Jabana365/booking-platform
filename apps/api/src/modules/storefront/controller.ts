@@ -98,7 +98,7 @@ export function storefrontRoutes(
     },
     async (request, reply) => {
       const { scope } = await resolveStorefront(prisma, request.params.tenantSlug);
-      await createInquiry(prisma, scope, request.body, request.headers['idempotency-key']);
+      await createInquiry(prisma, scope, origin, request.body, request.headers['idempotency-key']);
       return reply.code(201).send({ received: true });
     },
   );

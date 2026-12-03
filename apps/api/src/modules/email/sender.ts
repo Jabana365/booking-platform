@@ -2,7 +2,7 @@ import type { Mail } from './templates.js';
 
 export type SendResult = { ok: true } | { ok: false; permanent: boolean; reason: string };
 
-export type Outgoing = Omit<Mail, 'replyTo'> & { id: string; replyTo: string | null };
+export type Outgoing = Mail & { id: string };
 
 export type Send = (mail: Outgoing) => Promise<SendResult>;
 
