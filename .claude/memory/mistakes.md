@@ -139,3 +139,9 @@
 **Root cause:** The message sat in the form below a `position: sticky` bar, which covers what follows it.
 **Fix:** The message moved inside the bar (`apps/web/components/storefront/booking-form.tsx`).
 **Prevention:** Put what answers a button where the button is, and look at the failure on a 375 px screenshot.
+
+## [2026-12-03] A segment's error screen does not cover its own layout
+**Symptom:** With the API stopped, every storefront address showed Next's bare "This page couldn't load".
+**Root cause:** `app/t/[tenantSlug]/error.tsx` covers the pages below the layout beside it, not that layout, and the layout is what reads the business.
+**Fix:** `apps/web/app/t/error.tsx`, one segment higher, shows the same screen.
+**Prevention:** For each request a layout makes, stop the service behind it and look at the screen on a production build. No automated test covers this: the journeys cannot stop the API.
