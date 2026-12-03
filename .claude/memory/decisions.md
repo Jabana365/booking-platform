@@ -349,7 +349,20 @@ Known limitations that are accepted for now.
 - Public booking and inquiry are not rate limited and take no idempotency key until plan 4: anyone could fill every slot, and a double submit books twice. No deployment before then.
 - A booking or inquiry already in flight can commit just as its business is suspended or its package unpublished.
 - Packages cannot be deleted, only unpublished; a slot with any booking cannot be deleted.
-- The package list is capped at 100 on the storefront and not paged in the dashboard; slot lists are capped at 200.
+- The package list is capped at 100 on the storefront and not paged in the dashboard. The public calendar reads availability by month (at most 1000 dates a month); the public package route and the dashboard slot list are still capped at 200.
 - No confirmation email (plan 4), no read API for the audit log, no way yet to erase a customer (the schema allows it).
 - Queries behind public routes still hit the database on every request (cache in plan 4).
 
+## [2026-12-03] A business's calendar is reckoned in the API
+**Context:** Departures by day, weekly series and monthly availability all turn local dates into instants, and the web app must show the same days.
+**Choice:** All of it is in `apps/api/src/modules/slots/zone.ts`, on `Temporal`. Of a local time the clocks skip, the instant after the gap is meant; of one that happens twice, the first. A weekly series keeps its local time across a clock change. The browser does no date arithmetic across zones: a single date is added as a series of one day.
+**Alternatives considered:** Converting in the browser (two places to get right, and older browsers lack `Temporal`); `AT TIME ZONE` in SQL (raw queries, and another copy of the time zone data).
+**Trade-offs accepted:** A series sent again after the business's zone changes would add dates at the new instants.
+**Revisit when:** businesses can change their zone, or dates recur other than weekly.
+
+## [2026-12-03] Booking search is a POST that scans the business's bookings
+**Context:** A business looks a customer up by reference, name or email.
+**Choice:** `POST /api/tenant/bookings/search`, so that names and emails never reach a logged address. Reference by prefix, name and email by substring, with `\`, `%` and `_` escaped. One audit row per weekly series (`slot.series_created`), not per date. Measured on one business with 160,000 bookings (test database, median of 7, rolled back afterwards): a search with many matches 2 ms and with none 25 ms (parallel scan); a week's departures 2 ms plus 13 ms for the parties of 50 of them (`(tenantId, startsAt)`, `(tenantId, slotId)`); pending count 3 ms (`(tenantId, status, createdAt)`); count of bookings to complete 16 ms (sequential scan and join).
+**Alternatives considered:** A trigram index (an extension and a migration for 25 ms).
+**Trade-offs accepted:** Search and the to-complete count grow with the business's history.
+**Revisit when:** a business has several times that many bookings, or either shows in the k6 run: `pg_trgm` for search, and a partial index for the count.

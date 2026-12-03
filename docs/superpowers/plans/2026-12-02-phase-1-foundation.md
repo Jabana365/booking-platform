@@ -19,7 +19,8 @@ Each plan is written when the previous one is done, and each ends in working, te
 | **1 (this one)** | 1–2 | Monorepo, env, schema, health, Docker, Caddy, CI |
 | 2 | 3 | Auth, refresh rotation, RBAC, CORS/Helmet/CSRF, tenant context, SUPER_ADMIN provisioning |
 | 3a | 4 | API: packages, slots, public lookup by slug, transactional bookings and inquiries, audit |
-| 3b | 4 | Web: storefront, booking and inquiry forms, login and dashboard |
+| 3b | 4 | API for the web: departures by day, waiting counts, booking search, weekly series, availability by month |
+| 3c | 4 | Web: storefront, booking and inquiry forms, login, dashboard and super-admin screens |
 | 4 | 5 | Catalog cache, rate limiting (verify the plugin's algorithm), idempotency, email outbox |
 | 5 | 6 | Backups, k6, deployment guide, README build log, merge and tag `phase-1` |
 

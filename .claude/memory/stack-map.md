@@ -22,7 +22,9 @@
 | ✓ Own tenant and staff management (`/api/tenant`, `/api/tenant/staff`); model for tenant-scoped modules | `apps/api/src/modules/staff/` |
 | ✓ First super admin (Compose service `seed`) | `apps/api/src/scripts/seed-superadmin.ts` |
 | ✓ Packages and slots; version-guarded slot writes and `retryOnLostRace` | `apps/api/src/modules/packages/`, `apps/api/src/modules/slots/` |
-| ✓ Booking creation and lifecycle (transactional) | `apps/api/src/modules/bookings/` |
+| ✓ Booking creation and lifecycle (transactional), counts and search | `apps/api/src/modules/bookings/` |
+| ✓ Calendar arithmetic in a business's zone; departures by day; weekly series | `apps/api/src/modules/slots/` (`zone.ts`, `departures.ts`, `series.ts`) |
+| ✓ Public availability by month | `apps/api/src/modules/storefront/` |
 | ✓ Inquiries | `apps/api/src/modules/inquiries/` |
 | ✓ Audit log writer (`writeAudit`, inside the caller's transaction) | `apps/api/src/modules/audit/` |
 | Email outbox + worker | `apps/api/src/modules/notifications/` |

@@ -128,3 +128,8 @@
 **Fix:** The unpushed commit was corrected and amended.
 **Prevention:** Chain a commit to the check itself, or set `pipefail`.
 
+## [2026-12-03] Prisma leaves LIKE wildcards in a text filter
+**Symptom:** Searching for `0%` also found a name that merely contained `0`.
+**Root cause:** `contains` and `startsWith` put the text into `LIKE` or `ILIKE` as it is.
+**Fix:** `literally` in `apps/api/src/modules/bookings/repository.ts` escapes `\`, `%` and `_`.
+**Prevention:** Escape any text a user types before a Prisma text filter, and test it against a decoy that only a wildcard would match.
