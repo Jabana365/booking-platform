@@ -30,7 +30,7 @@ const failure = (statusCode: number, message: string) =>
 const noPlaces = () => failure(409, 'Not enough places left');
 const bookingNotFound = () => failure(404, 'Booking not found');
 
-function toBookingDto({ slot, ...booking }: BookingRecord): BookingDto {
+export function toBookingDto({ slot, ...booking }: BookingRecord): BookingDto {
   return {
     id: booking.id,
     reference: booking.reference,

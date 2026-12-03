@@ -1,6 +1,7 @@
 import {
   createSlotSchema,
   idParamsSchema,
+  listDeparturesQuerySchema,
   listSlotsQuerySchema,
   noQuerySchema,
   updateSlotSchema,
@@ -9,12 +10,19 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { memberOnly, tenantContext } from '../../plugins/auth.js';
+import { listDepartures } from './departures.js';
 import { createSlotService } from './service.js';
 
 type IdParams = z.infer<typeof idParamsSchema>;
 
 export function slotRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaClient }): void {
   const serviceFor = (request: FastifyRequest) => createSlotService(prisma, tenantContext(request));
+
+  app.get<{ Querystring: z.infer<typeof listDeparturesQuerySchema> }>(
+    '/tenant/departures',
+    { preHandler: memberOnly, schema: { querystring: listDeparturesQuerySchema } },
+    async (request) => listDepartures(prisma, tenantContext(request), request.query),
+  );
 
   app.get<{ Params: IdParams; Querystring: z.infer<typeof listSlotsQuerySchema> }>(
     '/tenant/packages/:id/slots',

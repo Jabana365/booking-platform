@@ -7,6 +7,12 @@ export interface SlotVersion {
   version: number;
 }
 
+// Where a slot stands among departures, which run earliest first by (startsAt, id).
+export interface SlotPosition {
+  id: string;
+  startsAt: Date;
+}
+
 export class SlotRepository {
   constructor(
     private readonly db: PrismaClient | Prisma.TransactionClient,
@@ -20,6 +26,40 @@ export class SlotRepository {
 
   find(id: string) {
     return this.db.slot.findUnique({ where: { id, tenantId: this.scope.tenantId } });
+  }
+
+  findPosition(id: string) {
+    const select = { id: true, startsAt: true } satisfies Prisma.SlotSelect;
+    return this.db.slot.findUnique({ where: { id, tenantId: this.scope.tenantId }, select });
+  }
+
+  // Departures from `from` up to but not including `to`.
+  listBetween({
+    from,
+    to,
+    after,
+    take,
+  }: {
+    from: Date;
+    to: Date;
+    after?: SlotPosition;
+    take: number;
+  }) {
+    return this.db.slot.findMany({
+      where: {
+        tenantId: this.scope.tenantId,
+        startsAt: { gte: from, lt: to },
+        ...(after && {
+          OR: [
+            { startsAt: { gt: after.startsAt } },
+            { startsAt: after.startsAt, id: { gt: after.id } },
+          ],
+        }),
+      },
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+      take,
+      include: { package: { select: { title: true } } },
+    });
   }
 
   // Open to the public: still to come, and in a package that is published.

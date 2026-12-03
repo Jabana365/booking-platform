@@ -73,6 +73,19 @@ export class BookingRepository {
     });
   }
 
+  // The parties of these departures, in the order they asked. A cancelled one is not coming.
+  listForSlots(slotIds: string[]) {
+    return this.db.booking.findMany({
+      where: {
+        tenantId: this.scope.tenantId,
+        slotId: { in: slotIds },
+        status: { not: 'CANCELLED' },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      include,
+    });
+  }
+
   // True only for the caller whose write took the booking out of the status it was read in.
   async moveStatus(id: string, from: $Enums.BookingStatus, to: $Enums.BookingStatus) {
     const { count } = await this.db.booking.updateMany({
