@@ -1,4 +1,4 @@
-import type { BookingStatus, InquiryStatus } from '@booking/shared';
+import type { BookingStatus, InquiryStatus, TenantStatus } from '@booking/shared';
 import { cn } from '@/lib/utils';
 
 export const bookingStatus: Record<BookingStatus, { label: string; classes: string }> = {
@@ -33,4 +33,13 @@ export const inquiryStatus: Record<InquiryStatus, { label: string; classes: stri
 export const tourStatus = {
   published: { label: 'Published', classes: bookingStatus.CONFIRMED.classes },
   hidden: { label: 'Hidden', classes: bookingStatus.COMPLETED.classes },
+};
+
+export const staffStatus = {
+  disabled: { label: 'Disabled', classes: bookingStatus.CANCELLED.classes },
+};
+
+export const tenantStatus: Record<TenantStatus, { label: string; classes: string }> = {
+  ACTIVE: { label: 'Active', classes: bookingStatus.CONFIRMED.classes },
+  SUSPENDED: { label: 'Suspended', classes: bookingStatus.CANCELLED.classes },
 };
