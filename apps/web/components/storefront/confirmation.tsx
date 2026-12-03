@@ -3,6 +3,7 @@
 import type { BookingConfirmationDto } from '@booking/shared';
 import Link from 'next/link';
 import { useSyncExternalStore } from 'react';
+import { Loading } from '@/components/loading';
 import { Message } from '@/components/message';
 import { buttonVariants } from '@/components/ui/button';
 import { money, peopleLabel, whenLabel, zoneLabel } from '@/lib/format';
@@ -27,13 +28,7 @@ export function Confirmation({
     () => sessionStorage.getItem(confirmationKey(tenantSlug)),
     () => undefined,
   );
-  if (stored === undefined) {
-    return (
-      <p role="status" className="py-10 text-center text-ink-muted">
-        Loading…
-      </p>
-    );
-  }
+  if (stored === undefined) return <Loading />;
   const home = (
     <Link href={`/t/${tenantSlug}`} className={buttonVariants({ variant: 'outline' })}>
       See all tours

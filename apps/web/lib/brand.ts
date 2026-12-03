@@ -11,11 +11,15 @@ function luminance(colour: string): number {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
-// The rule that dresses a storefront in a business's colour. It goes into a style element, so
-// nothing but a plain colour may pass.
-export function brandStyle(colour: string | null): string {
+// A business's colour and the text that reads on it. It ends up in style sheets, so nothing but a
+// plain colour may pass.
+export function brandColours(colour: string | null): { brand: string; onBrand: string } {
   const given = colour?.toLowerCase() ?? '';
   const brand = /^#[0-9a-f]{6}$/.test(given) ? given : USUAL;
-  const text = luminance(brand) > 0.18 ? DARK_TEXT : LIGHT_TEXT;
-  return `:root{--brand:${brand};--on-brand:${text}}`;
+  return { brand, onBrand: luminance(brand) > 0.18 ? DARK_TEXT : LIGHT_TEXT };
+}
+
+export function brandStyle(colour: string | null): string {
+  const { brand, onBrand } = brandColours(colour);
+  return `:root{--brand:${brand};--on-brand:${onBrand}}`;
 }
