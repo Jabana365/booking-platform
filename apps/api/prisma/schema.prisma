@@ -140,48 +140,53 @@ model Slot {
 }
 
 model Booking {
-  id            String        @id @default(uuid(7)) @db.Uuid
-  tenantId      String        @db.Uuid
-  slotId        String        @db.Uuid
-  reference     String
-  status        BookingStatus @default(PENDING)
-  partySize     Int
-  totalCents    Int
-  currency      String
+  id             String        @id @default(uuid(7)) @db.Uuid
+  tenantId       String        @db.Uuid
+  slotId         String        @db.Uuid
+  reference      String
+  status         BookingStatus @default(PENDING)
+  partySize      Int
+  totalCents     Int
+  currency       String
   // Customer fields are nullable so a person can be erased while booking totals survive.
-  customerName  String?
-  customerEmail String?
-  customerPhone String?
-  notes         String?
-  anonymizedAt  DateTime?     @db.Timestamptz(3)
-  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+  customerName   String?
+  customerEmail  String?
+  customerPhone  String?
+  notes          String?
+  anonymizedAt   DateTime?     @db.Timestamptz(3)
+  // Sent by the visitor's browser, so that sending the same request again books only once.
+  idempotencyKey String?       @db.Uuid
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   slot   Slot   @relation(fields: [tenantId, slotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([tenantId, reference])
+  @@unique([tenantId, idempotencyKey])
   @@index([tenantId, status, createdAt])
   @@index([tenantId, createdAt])
   @@index([tenantId, slotId])
 }
 
 model Inquiry {
-  id           String        @id @default(uuid(7)) @db.Uuid
-  tenantId     String        @db.Uuid
-  packageId    String?       @db.Uuid
-  status       InquiryStatus @default(NEW)
-  name         String?
-  email        String?
-  phone        String?
-  message      String?
-  anonymizedAt DateTime?     @db.Timestamptz(3)
-  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  id             String        @id @default(uuid(7)) @db.Uuid
+  tenantId       String        @db.Uuid
+  packageId      String?       @db.Uuid
+  status         InquiryStatus @default(NEW)
+  name           String?
+  email          String?
+  phone          String?
+  message        String?
+  anonymizedAt   DateTime?     @db.Timestamptz(3)
+  idempotencyKey String?       @db.Uuid
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
 
   tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   package Package? @relation(fields: [tenantId, packageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
+  @@unique([tenantId, idempotencyKey])
   @@index([tenantId, status, createdAt])
   @@index([tenantId, createdAt])
 }
