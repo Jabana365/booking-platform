@@ -8,6 +8,7 @@ import type {
 import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { forbidden, type TenantContext } from '../../plugins/auth.js';
+import type { Cache } from '../../plugins/cache.js';
 import { writeAudit } from '../audit/repository.js';
 import { hashPassword } from '../auth/password.js';
 import { isDuplicate } from '../tenants/repository.js';
@@ -18,7 +19,12 @@ function staffNotFound(): Error {
   return Object.assign(new Error('Staff user not found'), { statusCode: 404 });
 }
 
-export function createStaffService(prisma: PrismaClient, context: TenantContext, role: Role) {
+export function createStaffService(
+  prisma: PrismaClient,
+  context: TenantContext,
+  role: Role,
+  cache: Pick<Cache, 'forget'>,
+) {
   const repository = new StaffRepository(prisma, context);
 
   // Managing accounts does not rely on the route guard alone.
@@ -41,7 +47,7 @@ export function createStaffService(prisma: PrismaClient, context: TenantContext,
 
     async updateProfile(changes: z.infer<typeof updateProfileSchema>): Promise<TenantDto> {
       requireOwner();
-      return prisma.$transaction(async (tx) => {
+      const dto = await prisma.$transaction(async (tx) => {
         const staff = new StaffRepository(tx, context);
         const before = await staff.findTenant();
         const fields = Object.entries(changes)
@@ -59,6 +65,8 @@ export function createStaffService(prisma: PrismaClient, context: TenantContext,
         });
         return toTenantDto(after);
       });
+      await cache.forget(`business:${dto.slug}`);
+      return dto;
     },
 
     async list(): Promise<StaffDto[]> {

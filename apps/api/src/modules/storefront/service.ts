@@ -6,6 +6,7 @@ import type {
 } from '@booking/shared';
 import type { Package, PrismaClient, Slot } from '../../generated/prisma/client.js';
 import { publicScope, type TenantScope } from '../../plugins/auth.js';
+import type { Cache } from '../../plugins/cache.js';
 import { PackageRepository } from '../packages/repository.js';
 import { packageNotFound } from '../packages/service.js';
 import { SlotRepository } from '../slots/repository.js';
@@ -15,15 +16,26 @@ import { findActiveBusiness } from './repository.js';
 const UPCOMING_SLOTS = 200;
 const SLOTS_A_MONTH = 1000;
 
+type Business = Awaited<ReturnType<typeof findActiveBusiness>>;
+
 // A suspended business is answered exactly like one that does not exist.
-export async function resolveStorefront(
-  prisma: PrismaClient,
-  slug: string,
-): Promise<{ scope: TenantScope; storefront: StorefrontDto }> {
-  const business = await findActiveBusiness(prisma, slug);
+function storefrontOf(business: Business): { scope: TenantScope; storefront: StorefrontDto } {
   if (!business) throw Object.assign(new Error('Business not found'), { statusCode: 404 });
   const { id, ...storefront } = business;
   return { scope: publicScope(id), storefront };
+}
+
+// For taking a booking or a question: a business suspended a moment ago takes none, whatever a
+// cache still says.
+export async function resolveStorefront(prisma: PrismaClient, slug: string) {
+  return storefrontOf(await findActiveBusiness(prisma, slug));
+}
+
+// For showing a page.
+export async function showStorefront(prisma: PrismaClient, cache: Cache, slug: string) {
+  return storefrontOf(
+    await cache.read(`business:${slug}`, 'profile', () => findActiveBusiness(prisma, slug)),
+  );
 }
 
 // Fields are picked one by one: ids, counts and draft state stay inside.
@@ -41,25 +53,33 @@ function toPublicSlot({ id, startsAt, capacity, booked }: Slot): PublicSlotDto {
   return { id, startsAt: startsAt.toISOString(), remaining: capacity - booked };
 }
 
-export function createCatalog(prisma: PrismaClient, scope: TenantScope) {
+// Tours may come from the cache. Dates and places left are always read from the database.
+export function createCatalog(prisma: PrismaClient, scope: TenantScope, cache: Cache) {
   const packages = new PackageRepository(prisma, scope);
   const slots = new SlotRepository(prisma, scope);
+  const group = `catalog:${scope.tenantId}`;
 
   async function published(slug: string) {
-    const found = await packages.findPublished(slug);
+    const found = await cache.read(group, `package:${slug}`, async () => {
+      const row = await packages.findPublished(slug);
+      return row && { id: row.id, shown: toPublicPackage(row) };
+    });
     if (!found) throw packageNotFound();
     return found;
   }
 
   return {
     async list(): Promise<PublicPackageDto[]> {
-      return (await packages.listPublished()).map(toPublicPackage);
+      const listed = await cache.read(group, 'list', async () =>
+        (await packages.listPublished()).map(toPublicPackage),
+      );
+      return listed ?? [];
     },
 
     async detail(slug: string): Promise<{ package: PublicPackageDto; slots: PublicSlotDto[] }> {
-      const found = await published(slug);
-      const upcoming = await slots.listForPackage(found.id, new Date(), UPCOMING_SLOTS);
-      return { package: toPublicPackage(found), slots: upcoming.map(toPublicSlot) };
+      const { id, shown } = await published(slug);
+      const upcoming = await slots.listForPackage(id, new Date(), UPCOMING_SLOTS);
+      return { package: shown, slots: upcoming.map(toPublicSlot) };
     },
 
     // One month of a package's dates still to come, in the calendar of the business's zone.

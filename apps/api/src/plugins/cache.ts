@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 
-const GENERATION_SECONDS = 7 * 24 * 3600;
+const FORGOTTEN_SECONDS = 7 * 24 * 3600;
 
 export type Cache = ReturnType<typeof createCache>;
 
@@ -15,7 +15,9 @@ export function createCache(redis: Redis, ttlSeconds: number, warn: (error: unkn
     const key = generationKey(group);
     let generation = await redis.get(key);
     if (generation === null) {
-      await redis.set(key, randomUUID(), 'EX', GENERATION_SECONDS, 'NX');
+      // Anybody can name a group that holds nothing, such as a business that does not exist, so
+      // reading leaves nothing behind for longer than a value would stay.
+      await redis.set(key, randomUUID(), 'EX', ttlSeconds, 'NX');
       generation = await redis.get(key);
     }
     return `cache:${group}:${generation}`;
@@ -52,7 +54,7 @@ export function createCache(redis: Redis, ttlSeconds: number, warn: (error: unkn
 
     async forget(group: string): Promise<void> {
       try {
-        await redis.set(generationKey(group), randomUUID(), 'EX', GENERATION_SECONDS);
+        await redis.set(generationKey(group), randomUUID(), 'EX', FORGOTTEN_SECONDS);
       } catch (error) {
         warn(error);
       }

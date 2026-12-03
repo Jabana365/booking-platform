@@ -3,12 +3,17 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { principalOf, requireAuth, requireRole } from '../../plugins/auth.js';
+import type { Cache } from '../../plugins/cache.js';
 import { createTenantService } from './service.js';
 
 // A tenant id from the path is intended here: only a SUPER_ADMIN, who has none, may call.
-export function tenantRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaClient }): void {
+export function tenantRoutes(
+  app: FastifyInstance,
+  { prisma, cache }: { prisma: PrismaClient; cache: Cache },
+): void {
   const onRequest = [requireAuth, requireRole('SUPER_ADMIN')];
-  const serviceFor = (request: FastifyRequest) => createTenantService(prisma, principalOf(request));
+  const serviceFor = (request: FastifyRequest) =>
+    createTenantService(prisma, principalOf(request), cache);
 
   app.post<{ Body: z.infer<typeof createTenantSchema> }>(
     '/tenants',

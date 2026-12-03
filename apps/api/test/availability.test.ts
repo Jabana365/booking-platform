@@ -109,7 +109,8 @@ describe('a month of availability', () => {
   });
 
   it('answers hidden, unknown and foreign tours as not there', async () => {
-    const app = await startApp();
+    // The changes here are made behind the app's back, which the cache is not told of.
+    const app = await startApp({ CATALOG_CACHE_TTL_SECONDS: '0' });
     const { tenant, pkg, url } = await shop(app);
     const other = await createTenant(prisma);
     const noPackage = { error: { code: 'NOT_FOUND', message: 'Package not found' } };

@@ -9,11 +9,15 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { memberOnly, ownerOnly, principalOf, tenantContext } from '../../plugins/auth.js';
+import type { Cache } from '../../plugins/cache.js';
 import { createStaffService } from './service.js';
 
-export function staffRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaClient }): void {
+export function staffRoutes(
+  app: FastifyInstance,
+  { prisma, cache }: { prisma: PrismaClient; cache: Cache },
+): void {
   const serviceFor = (request: FastifyRequest) =>
-    createStaffService(prisma, tenantContext(request), principalOf(request).role);
+    createStaffService(prisma, tenantContext(request), principalOf(request).role, cache);
 
   app.get('/tenant', { onRequest: memberOnly }, async (request) => ({
     tenant: await serviceFor(request).tenant(),

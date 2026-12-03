@@ -10,6 +10,7 @@ import { createTenant } from './factories.js';
 import {
   client,
   createLogin,
+  noCache,
   signIn,
   startApp,
   testPassword,
@@ -111,7 +112,7 @@ describe('who may provision', () => {
     'is also enforced by the service against a %s',
     (role) => {
       const principal = { userId: randomUUID(), sessionId: randomUUID(), role, tenantId: null };
-      expect(() => createTenantService(prisma, principal)).toThrow(
+      expect(() => createTenantService(prisma, principal, noCache)).toThrow(
         expect.objectContaining({ statusCode: 403 }),
       );
     },

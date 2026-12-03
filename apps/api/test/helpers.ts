@@ -85,6 +85,9 @@ export function client(app: FastifyInstance, origin = testEnv().APP_ORIGIN, addr
   return { get, send, cookies };
 }
 
+// For services called without the app.
+export const noCache = { forget: async () => {} };
+
 export const testPassword = randomUUID();
 
 // The factory's default hash cannot be verified, so accounts that log in are made here.

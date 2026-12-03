@@ -2,6 +2,7 @@ import type { createTenantSchema, StaffDto, TenantDto, TenantStatus } from '@boo
 import type { z } from 'zod';
 import type { PrismaClient, Tenant, User } from '../../generated/prisma/client.js';
 import { forbidden, type Principal } from '../../plugins/auth.js';
+import type { Cache } from '../../plugins/cache.js';
 import { writeAudit } from '../audit/repository.js';
 import { hashPassword } from '../auth/password.js';
 import {
@@ -66,7 +67,11 @@ function tenantNotFound(): Error {
   return Object.assign(new Error('Tenant not found'), { statusCode: 404 });
 }
 
-export function createTenantService(prisma: PrismaClient, actor: Principal) {
+export function createTenantService(
+  prisma: PrismaClient,
+  actor: Principal,
+  cache: Pick<Cache, 'forget'>,
+) {
   // Everything below reaches across tenants, so it does not rely on the route guard alone.
   if (actor.role !== 'SUPER_ADMIN') throw forbidden();
 
@@ -107,7 +112,7 @@ export function createTenantService(prisma: PrismaClient, actor: Principal) {
     },
 
     async setStatus(id: string, status: TenantStatus): Promise<TenantDto> {
-      return prisma.$transaction(async (tx) => {
+      const dto = await prisma.$transaction(async (tx) => {
         const before = await findTenant(tx, id);
         if (!before) throw tenantNotFound();
         if (before.status === status || !(await moveTenantStatus(tx, id, before.status, status))) {
@@ -125,6 +130,8 @@ export function createTenantService(prisma: PrismaClient, actor: Principal) {
         });
         return toTenantDto({ ...before, status });
       });
+      await cache.forget(`business:${dto.slug}`);
+      return dto;
     },
   };
 }

@@ -69,13 +69,19 @@ describe('the cache', () => {
     await cache.read(group, 'a', loading('value'));
 
     const generation = await redis.get(`cache:gen:${group}`);
+    // A generation made by reading lives no longer than the value: anybody can name a new group.
+    for (const key of [`cache:gen:${group}`, `cache:${group}:${generation}`]) {
+      const lives = await redis.ttl(key);
+      expect(lives, key).toBeGreaterThan(0);
+      expect(lives, key).toBeLessThanOrEqual(60);
+    }
+
+    await cache.forget(group);
+
     const days = 7 * 24 * 3600;
     const lives = await redis.ttl(`cache:gen:${group}`);
     expect(lives).toBeGreaterThan(days - 60);
     expect(lives).toBeLessThanOrEqual(days);
-    const held = await redis.ttl(`cache:${group}:${generation}`);
-    expect(held).toBeGreaterThan(0);
-    expect(held).toBeLessThanOrEqual(60);
   });
 
   it('keeps a value no longer than its time to live, however often it is added to', async () => {

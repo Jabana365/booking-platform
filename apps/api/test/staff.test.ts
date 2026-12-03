@@ -12,6 +12,7 @@ import {
   business,
   client,
   createLogin,
+  noCache,
   sessionOf,
   signedIn,
   startApp,
@@ -551,7 +552,7 @@ describe('the service', () => {
     it.each(calls)('by itself: %s', async (_name, call) => {
       const tenant = await createTenant(prisma);
       const context = { tenantId: tenant.id, userId: randomUUID() };
-      const service = createStaffService(prisma, context, role);
+      const service = createStaffService(prisma, context, role, noCache);
       await expect(call(service)).rejects.toMatchObject({ statusCode: 403 });
       expect(await prisma.user.count({ where: { tenantId: tenant.id } })).toBe(0);
     });

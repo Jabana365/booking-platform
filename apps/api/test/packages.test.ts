@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createPackageService } from '../src/modules/packages/service.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createPackage } from './factories.js';
-import { business, client, signedIn, startApp } from './helpers.js';
+import { business, client, noCache, signedIn, startApp } from './helpers.js';
 import { testDatabaseUrl } from './test-env.js';
 
 const prisma = createPrisma(testDatabaseUrl, 5);
@@ -156,6 +156,7 @@ describe('package isolation and input', () => {
       prisma,
       { tenantId: tenant.id, userId: staff.user.id },
       'TENANT_STAFF',
+      noCache,
     );
 
     await expect(

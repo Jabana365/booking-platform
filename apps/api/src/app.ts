@@ -12,6 +12,7 @@ import { staffRoutes } from './modules/staff/controller.js';
 import { storefrontRoutes } from './modules/storefront/controller.js';
 import { tenantRoutes } from './modules/tenants/controller.js';
 import { registerAuth } from './plugins/auth.js';
+import { createCache } from './plugins/cache.js';
 import { frameworkError, registerErrorHandlers } from './plugins/errors.js';
 import { healthRoutes } from './plugins/health.js';
 import { registerSecurity } from './plugins/security.js';
@@ -39,17 +40,20 @@ export async function buildApp({
   registerValidation(app);
   await registerSecurity(app, env, redis);
   const authService = await createAuthService(env, prisma);
+  const cache = createCache(redis, env.CATALOG_CACHE_TTL_SECONDS, (error) =>
+    app.log.warn({ err: error }, 'catalog cache failed'),
+  );
   await registerAuth(app, env, authService);
   // Caddy forwards /api/* unchanged, so the routes carry the prefix themselves.
   await app.register(healthRoutes, { prefix: '/api', prisma, redis });
   await app.register(authRoutes, { prefix: '/api/auth', env, authService });
-  await app.register(tenantRoutes, { prefix: '/api/admin', prisma });
-  await app.register(staffRoutes, { prefix: '/api', prisma });
-  await app.register(packageRoutes, { prefix: '/api', prisma });
+  await app.register(tenantRoutes, { prefix: '/api/admin', prisma, cache });
+  await app.register(staffRoutes, { prefix: '/api', prisma, cache });
+  await app.register(packageRoutes, { prefix: '/api', prisma, cache });
   await app.register(slotRoutes, { prefix: '/api', prisma });
   await app.register(bookingRoutes, { prefix: '/api', prisma });
   await app.register(inquiryRoutes, { prefix: '/api', prisma });
-  await app.register(storefrontRoutes, { prefix: '/api', prisma });
+  await app.register(storefrontRoutes, { prefix: '/api', prisma, cache });
 
   return app;
 }

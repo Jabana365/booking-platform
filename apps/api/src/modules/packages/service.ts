@@ -2,6 +2,7 @@ import type { createPackageSchema, PackageDto, Role, updatePackageSchema } from 
 import type { z } from 'zod';
 import type { Package, PrismaClient } from '../../generated/prisma/client.js';
 import { forbidden, type TenantContext } from '../../plugins/auth.js';
+import type { Cache } from '../../plugins/cache.js';
 import { writeAudit } from '../audit/repository.js';
 import { isDuplicate } from '../tenants/repository.js';
 import { PackageRepository } from './repository.js';
@@ -32,8 +33,14 @@ export function packageNotFound(): Error {
   return Object.assign(new Error('Package not found'), { statusCode: 404 });
 }
 
-export function createPackageService(prisma: PrismaClient, context: TenantContext, role: Role) {
+export function createPackageService(
+  prisma: PrismaClient,
+  context: TenantContext,
+  role: Role,
+  cache: Pick<Cache, 'forget'>,
+) {
   const repository = new PackageRepository(prisma, context);
+  const changedCatalog = () => cache.forget(`catalog:${context.tenantId}`);
 
   // Prices and publishing do not rely on the route guard alone.
   function requireOwner(): void {
@@ -62,11 +69,13 @@ export function createPackageService(prisma: PrismaClient, context: TenantContex
     async create(input: z.infer<typeof createPackageSchema>): Promise<PackageDto> {
       requireOwner();
       try {
-        return await prisma.$transaction(async (tx) => {
+        const dto = await prisma.$transaction(async (tx) => {
           const created = await new PackageRepository(tx, context).create(input);
           await writeAudit(tx, audit('package.created', created.id));
           return toPackageDto(created);
         });
+        await changedCatalog();
+        return dto;
       } catch (error) {
         if (!isDuplicate(error)) throw error;
         throw Object.assign(new Error('Slug already in use'), { statusCode: 409 });
@@ -75,7 +84,7 @@ export function createPackageService(prisma: PrismaClient, context: TenantContex
 
     async update(id: string, changes: z.infer<typeof updatePackageSchema>): Promise<PackageDto> {
       requireOwner();
-      return prisma.$transaction(async (tx) => {
+      const dto = await prisma.$transaction(async (tx) => {
         const packages = new PackageRepository(tx, context);
         const before = await packages.find(id);
         if (!before) throw packageNotFound();
@@ -87,6 +96,8 @@ export function createPackageService(prisma: PrismaClient, context: TenantContex
         await writeAudit(tx, { ...audit('package.updated', id), metadata: { fields } });
         return toPackageDto(after);
       });
+      await changedCatalog();
+      return dto;
     },
   };
 }
