@@ -44,10 +44,10 @@ export function BookingForm({
     setSending(true);
     try {
       const url = `/api/t/${tenantSlug}/bookings`;
-      const headers = { 'idempotency-key': draft.keyFor(slotId) };
+      const headers = { 'idempotency-key': draft.requestKey() };
       type Answer = { booking: BookingConfirmationDto };
       const { booking } = await api<Answer>('POST', url, checked.body, headers);
-      draft.forgetKey(slotId);
+      draft.forgetKey();
       sessionStorage.setItem(confirmationKey(tenantSlug), JSON.stringify(booking));
       // Replaced, so that Back does not lead to the form that has already been sent.
       router.replace(`/t/${tenantSlug}/booked`);

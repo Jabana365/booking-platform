@@ -6,19 +6,17 @@ const empty = { customerName: '', customerEmail: '', customerPhone: '', notes: '
 
 function useDraft() {
   const [details, setDetails] = useState(empty);
-  // One key for each time asked for, kept until its request has succeeded: sending again after a
-  // lost answer then books only once.
-  const keys = useRef(new Map<string, string>());
+  // Kept until a request has succeeded, whatever time is chosen meanwhile: after a lost answer,
+  // sending again books only once, and asking for another time says the first one arrived.
+  const key = useRef<string | null>(null);
   return {
     details,
     set: (name: keyof typeof empty, value: string) =>
       setDetails((before) => ({ ...before, [name]: value })),
-    keyFor: (slotId: string) => {
-      const key = keys.current.get(slotId) ?? crypto.randomUUID();
-      keys.current.set(slotId, key);
-      return key;
+    requestKey: () => (key.current ??= crypto.randomUUID()),
+    forgetKey: () => {
+      key.current = null;
     },
-    forgetKey: (slotId: string) => keys.current.delete(slotId),
   };
 }
 

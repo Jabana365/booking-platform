@@ -84,6 +84,37 @@ test('a visitor whose answer was lost sends again, and books once', async ({ pag
   expect(bookings).toHaveLength(1);
 });
 
+test('a lost answer followed by another time does not book a second time', async ({
+  page,
+  expectedRefusals,
+}) => {
+  expectedRefusals.push(/^422 \/api\/t\/[^/]+\/bookings$/);
+  const business = await newBusiness();
+  await page.goto(business.tourPath);
+  await page.getByRole('link', { name: /10:00/ }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByLabel('Name (required)').fill('Vera Visitor');
+  await page.getByLabel('Email (required)').fill(`vera-${unique()}@example.com`);
+  let lost = false;
+  await page.route(`**/api/t/${business.slug}/bookings`, async (route) => {
+    if (lost) return route.continue();
+    lost = true;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await page.getByRole('button', { name: 'Request booking' }).click();
+  await expect(page.getByText('You can send it again: it will not book twice.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Change date or time' }).click();
+  await page.getByRole('link', { name: /14:00/ }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Request booking' }).click();
+
+  await expect(page.getByText('Your earlier request arrived with other details.')).toBeVisible();
+  const { bookings } = await business.api<{ bookings: unknown[] }>('GET', '/api/tenant/bookings');
+  expect(bookings).toHaveLength(1);
+});
+
 test('a question reaches the business it was sent to and no other', async ({ page }) => {
   const asked = await newBusiness();
   const other = await newBusiness();
