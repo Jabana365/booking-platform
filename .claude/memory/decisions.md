@@ -420,14 +420,14 @@ Known limitations that are accepted for now.
 | Business, public side | everything under `/api/t/<slug>` | 600 | allowed |
 | Business, members | its signed-in tenant routes | 600 | allowed |
 
-A new route is counted by address without doing anything; a route that checks a password or writes for the public says so with `config: { limit }`. The API waits up to 2 s for Redis before it listens, so that the first requests are counted.
+"Address" means an IPv4 address, or the 64-bit network of an IPv6 one. A new route is counted by address without doing anything; a route that checks a password or writes for the public says so with `config: { limit }`. The API waits up to 2 s for Redis before it listens, so that the first requests are counted.
 **Alternatives considered:** The plugin, alone or beside our own; limiting in the process; refusing everything without Redis.
 **Trade-offs accepted:** About a hundred lines of ours. A refused try is not counted, so a caller who keeps trying gets one through whenever one leaves the window. While Redis is away the public forms are unlimited.
 **Revisit when:** the k6 run (its one address needs raised limits), or a business reaches its public limit with real visitors.
 
 ## [2026-12-03] The key of a resent request is stored on the row it made
 **Context:** After an answer that never arrived, a visitor has to be able to send again without booking twice. The brief lists idempotency keys under Redis.
-**Choice:** An optional `Idempotency-Key` (a UUID) on public booking and inquiry, kept in `Booking.idempotencyKey` and `Inquiry.idempotencyKey`, unique per business, written in the same transaction. The same details are answered as before and write nothing, even once the date is full or passed; other details are 422. The web app keeps one key per time until it hears success.
+**Choice:** An optional `Idempotency-Key` (a UUID) on public booking and inquiry, kept in `Booking.idempotencyKey` and `Inquiry.idempotencyKey`, unique per business, written in the same transaction. The same details are answered as before and write nothing, even once the date is full or passed; other details are 422. The web app keeps one key for a tour's booking form until it hears success, whatever time is chosen meanwhile, so after a lost answer another time is refused rather than booked as well.
 **Alternatives considered:** Redis (lost on a restart, and written apart from the booking).
 **Trade-offs accepted:** One column and one index on each table. The web app keeps its key in memory only: after a reload the same details are a new request.
 **Revisit when:** payments need keys of their own (Phase 2).
@@ -442,10 +442,12 @@ A new route is counted by address without doing anything; a route that checks a 
 ## [2026-12-03] Open items after the protections
 Known limitations that are accepted for now.
 
-- A business's public side shares one counter, so a flood from a few addresses can hold its storefront at 429 while it lasts. Its dashboard is unaffected.
+- A business's public side shares one counter. At 600 a minute and about three reads a page, that is some 200 page views a minute across all its visitors, far below the brief's load target, and two addresses at their full rate can hold the storefront at 429. Its dashboard is unaffected. Decide the number, or what it counts, before deploying; the cache does not change it.
 - Sign-in is counted by address, not by account: a count per email would let anyone lock an owner out.
-- An IPv6 caller is counted by whole address, so one who holds a network of them can rotate past the limits by address.
-- Not checked: whether IPv6 visitors reach Caddy under their own address on the server, or all as Docker's. Check at deploy.
+- Must be checked before deploying: whether IPv6 visitors reach Caddy under their own address, or all as Docker's. If as Docker's, they share one allowance, and one of them can use up everybody's sign-ins and bookings. Docker Desktop shows every visitor under its own gateway, so nothing local settles it.
+- Sign-in and session refresh allow 10 a minute to everyone behind one address, such as a whole office.
+- On the question form, a changed resend is answered in words meant for a booking. Renaming a tour's address between a question and its resend makes the resend count as changed.
 - A Redis that is connected but not answering costs a request up to a second for each count. By reading.
 - Journeys against a local stack need the raised limits that CI writes.
+- No API test sends a forwarded address from a trusted proxy; the Compose setting that names the proxies is tested, and forging was tried on the local stack.
 
