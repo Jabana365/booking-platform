@@ -3,7 +3,7 @@ import { Slot } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
-export const buttonVariants = cva(
+const variants = cva(
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-control border px-4 text-center font-semibold disabled:cursor-not-allowed disabled:border-line disabled:bg-off disabled:text-off-ink',
   {
     variants: {
@@ -19,14 +19,20 @@ export const buttonVariants = cva(
   },
 );
 
-type ButtonProps = ComponentProps<'button'> &
-  VariantProps<typeof buttonVariants> & { asChild?: boolean };
+// Merged, so that a variant's or the caller's padding replaces the usual one. Links use this too.
+export const buttonVariants = ({
+  className,
+  ...choice
+}: VariantProps<typeof variants> & { className?: string | undefined } = {}) =>
+  cn(variants(choice), className);
+
+type ButtonProps = ComponentProps<'button'> & VariantProps<typeof variants> & { asChild?: boolean };
 
 export function Button({ className, variant, size, asChild, type, ...props }: ButtonProps) {
   const Component = asChild ? Slot.Root : 'button';
   return (
     <Component
-      className={cn(buttonVariants({ variant, size }), className)}
+      className={buttonVariants({ variant, size, className })}
       // A button inside a form submits it unless told otherwise.
       type={asChild ? undefined : (type ?? 'button')}
       {...props}

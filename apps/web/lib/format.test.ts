@@ -7,6 +7,7 @@ import {
   minorUnits,
   money,
   parseMoney,
+  peopleLabel,
   timeLabel,
   whenLabel,
   zoneLabel,
@@ -91,5 +92,11 @@ describe('durationLabel', () => {
     [45, '45 min'],
   ])('shows %i minutes as %s', (minutes, label) => {
     expect(durationLabel(minutes)).toBe(label);
+  });
+});
+
+describe('peopleLabel', () => {
+  it('counts one person and several people', () => {
+    expect([1, 2, 0].map(peopleLabel)).toEqual(['1 person', '2 people', '0 people']);
   });
 });

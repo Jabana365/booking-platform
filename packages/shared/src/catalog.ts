@@ -28,8 +28,15 @@ export const priceCentsSchema = z.int().min(0).max(10_000_000);
 const durationSchema = z.int().min(1).max(43_200).nullable();
 const descriptionSchema = textSchema(5000);
 
+// A tour with one of these would be hidden behind the storefront's own pages of that name.
+const takenByPages = ['ask', 'booked'];
+const packageSlugSchema = slugSchema.refine(
+  (slug) => !takenByPages.includes(slug),
+  'is used by the booking pages, choose another',
+);
+
 export const createPackageSchema = z.strictObject({
-  slug: slugSchema,
+  slug: packageSlugSchema,
   title: nameSchema,
   description: descriptionSchema,
   priceCents: priceCentsSchema,

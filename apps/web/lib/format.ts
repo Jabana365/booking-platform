@@ -77,3 +77,5 @@ export function zoneLabel(zone: string): string {
   const city = zone.split('/').at(-1);
   return zone.includes('/') && city ? `${city.replaceAll('_', ' ')} time` : zone;
 }
+
+export const peopleLabel = (count: number) => (count === 1 ? '1 person' : `${count} people`);

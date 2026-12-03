@@ -71,6 +71,11 @@ describe('package schemas', () => {
     });
   });
 
+  it.each(['ask', 'booked'])('keeps %j for a page of the storefront itself', (slug) => {
+    expect(createPackageSchema.safeParse({ ...pkg, slug }).success).toBe(false);
+    expect(createPackageSchema.parse({ ...pkg, slug: `${slug}-us` }).slug).toBe(`${slug}-us`);
+  });
+
   it('changes only what an update names', () => {
     expect(updatePackageSchema.parse({ title: 'New' })).toEqual({ title: 'New' });
     expect(updatePackageSchema.parse({ durationMinutes: null })).toEqual({ durationMinutes: null });
