@@ -17,6 +17,11 @@ import { LostRace, retryOnLostRace } from '../slots/race.js';
 import { isDuplicate } from '../tenants/repository.js';
 import { InquiryRepository, type InquiryRecord } from './repository.js';
 
+// Anybody can ask, as often as the limits on requests let them, and every business's mail leaves
+// through one account. Past this many in an hour a question only waits on the dashboard.
+const MAILED_PER_HOUR = 20;
+const HOUR = 60 * 60_000;
+
 const failure = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
 const inquiryNotFound = () => failure(404, 'Inquiry not found');
@@ -71,6 +76,9 @@ export async function createInquiry(
         entityType: 'Inquiry',
         entityId: inquiry.id,
       });
+      // This question is among those counted.
+      const anHourAgo = new Date(Date.now() - HOUR);
+      if ((await inquiries.countSince(anHourAgo, MAILED_PER_HOUR + 1)) > MAILED_PER_HOUR) return;
       const outbox = new OutboxRepository(tx, scope);
       await outbox.add(
         inquiryForBusiness(await outbox.business(), {

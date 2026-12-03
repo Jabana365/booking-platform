@@ -79,14 +79,15 @@ export async function registerLimits(app: FastifyInstance, env: Env, redis: Redi
     await count(request, reply, `ip:${ip}`, env.RATE_LIMIT_IP_PER_MIN);
     if (config.limit === 'public-write') {
       await count(request, reply, `write:${ip}`, env.RATE_LIMIT_BOOKING_PER_MIN);
+      // What one business is sent from every address together, apart from its members' requests.
+      // Its pages are counted by address alone: one visit reads several times.
+      const { tenantSlug } = request.params as { tenantSlug?: string };
+      if (tenantSlug !== undefined) {
+        await count(request, reply, `slug:${tenantSlug}`, env.RATE_LIMIT_TENANT_PER_MIN);
+      }
     } else if (config.limit) {
       const uncounted = config.limit === 'credentials' ? 'refuse' : 'allow';
       await count(request, reply, `auth:${url}:${ip}`, env.RATE_LIMIT_AUTH_PER_MIN, uncounted);
-    }
-    // The public side of one business, counted apart from its members' requests.
-    const { tenantSlug } = request.params as { tenantSlug?: string };
-    if (tenantSlug !== undefined) {
-      await count(request, reply, `slug:${tenantSlug}`, env.RATE_LIMIT_TENANT_PER_MIN);
     }
   });
 }

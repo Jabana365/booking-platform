@@ -174,6 +174,43 @@ describe('a question', () => {
 
     expect(await prisma.inquiry.count({ where: { tenantId: tenant.id } })).toBe(0);
   });
+
+  const askedAlready = (tenantId: string, many: number, minutesAgo: number) =>
+    prisma.inquiry.createMany({
+      data: Array.from({ length: many }, () => ({
+        ...asked,
+        tenantId,
+        createdAt: new Date(Date.now() - minutesAgo * 60_000),
+      })),
+    });
+
+  // Anybody can ask, and every business's mail leaves through one account.
+  it('is mailed up to the twentieth in an hour, and after that only kept', async () => {
+    const app = await startApp();
+    const { tenant } = await shop(app);
+    await askedAlready(tenant.id, 19, 59);
+
+    expect((await post(app, tenant.slug, 'inquiries', asked)).statusCode).toBe(201);
+    expect(await mails(tenant.id)).toHaveLength(1);
+    expect((await post(app, tenant.slug, 'inquiries', asked)).statusCode).toBe(201);
+
+    expect(await mails(tenant.id)).toHaveLength(1);
+    expect(await prisma.inquiry.count({ where: { tenantId: tenant.id } })).toBe(21);
+    const where = { tenantId: tenant.id, action: 'inquiry.created' };
+    expect(await prisma.auditLog.count({ where })).toBe(2);
+  });
+
+  it('is mailed whatever was asked before that hour, or of another business', async () => {
+    const app = await startApp();
+    const { tenant } = await shop(app);
+    const busy = await shop(app);
+    await askedAlready(tenant.id, 30, 61);
+    await askedAlready(busy.tenant.id, 30, 1);
+
+    expect((await post(app, tenant.slug, 'inquiries', asked)).statusCode).toBe(201);
+
+    expect(await mails(tenant.id)).toHaveLength(1);
+  });
 });
 
 describe('a booking that changes', () => {

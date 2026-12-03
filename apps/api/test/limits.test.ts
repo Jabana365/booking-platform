@@ -36,8 +36,8 @@ async function members(app: FastifyInstance) {
   return { ...made, on };
 }
 
-async function shop() {
-  const tenant = await createTenant(prisma);
+async function shop(of?: { id: string; slug: string }) {
+  const tenant = of ?? (await createTenant(prisma));
   const pkg = await createPackage(prisma, tenant.id, 'safari', true);
   const slot = await createSlot(prisma, tenant.id, pkg.id);
   const base = `/api/t/${tenant.slug}`;
@@ -206,20 +206,46 @@ describe('the limit on public forms', () => {
 });
 
 describe('the limit on one business', () => {
-  it('stops a flood on its public side without locking its members out', async () => {
+  // Every try comes from an address of its own.
+  it('counts its bookings and questions together, whoever sends them, and no page', async () => {
     const app = await startApp({ RATE_LIMIT_TENANT_PER_MIN: '3' });
     const { tenant, owner, on } = await members(app);
-    const url = `/api/t/${tenant.slug}`;
-    const other = await createTenant(prisma);
+    const { base, booking, question } = await shop(tenant);
+    const other = await shop();
+    const send = (what: string, body: object, to = base) =>
+      from(app).send('POST', `${to}/${what}`, body);
+    const read = async () => (await from(app).get(base)).statusCode;
 
-    for (let n = 0; n < 3; n += 1) expect((await from(app).get(url)).statusCode).toBe(200);
-    expectLimited(await from(app).get(url));
+    for (let n = 0; n < 8; n += 1) expect(await read()).toBe(200);
+    expect((await send('bookings', booking)).statusCode).toBe(201);
+    expect((await send('inquiries', question)).statusCode).toBe(201);
+    expect((await send('inquiries', question)).statusCode).toBe(201);
+    expectLimited(await send('bookings', booking));
+    expectLimited(await send('inquiries', question));
 
+    expect(await read()).toBe(200);
     expect((await on(owner.browser).get('/api/tenant')).statusCode).toBe(200);
-    expect((await from(app).get(`/api/t/${other.slug}`)).statusCode).toBe(200);
+    expect((await send('inquiries', other.question, other.base)).statusCode).toBe(201);
   });
 
-  it('counts its members together, without closing its public side', async () => {
+  // The address is asked first, so that one sender cannot use up what a business is allowed.
+  it('is not used up by an address that is already refused', async () => {
+    const app = await startApp({
+      RATE_LIMIT_BOOKING_PER_MIN: '1',
+      RATE_LIMIT_TENANT_PER_MIN: '2',
+    });
+    const { base, question } = await shop();
+    const busy = from(app);
+    const ask = (visitor: ReturnType<typeof from>) =>
+      visitor.send('POST', `${base}/inquiries`, question);
+
+    expect((await ask(busy)).statusCode).toBe(201);
+    for (let n = 0; n < 3; n += 1) expectLimited(await ask(busy));
+
+    expect((await ask(from(app))).statusCode).toBe(201);
+  });
+
+  it('counts its members together, without closing its public forms', async () => {
     const app = await startApp({ RATE_LIMIT_TENANT_PER_MIN: '3' });
     const first = await members(app);
     const second = await members(app);
@@ -230,7 +256,8 @@ describe('the limit on one business', () => {
     expect((await read(first.owner.browser)).statusCode).toBe(200);
     expectLimited(await read(first.staff.browser));
 
-    expect((await from(app).get(`/api/t/${first.tenant.slug}`)).statusCode).toBe(200);
+    const { base, question } = await shop(first.tenant);
+    expect((await from(app).send('POST', `${base}/inquiries`, question)).statusCode).toBe(201);
     expect((await second.on(second.owner.browser).get('/api/tenant')).statusCode).toBe(200);
   });
 });

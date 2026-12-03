@@ -38,6 +38,12 @@ export class InquiryRepository {
     });
   }
 
+  // How many questions the business has been asked since then, counted no further than `most`.
+  countSince(since: Date, most: number) {
+    const { tenantId } = this.scope;
+    return this.db.inquiry.count({ where: { tenantId, createdAt: { gt: since } }, take: most });
+  }
+
   find(id: string) {
     return this.db.inquiry.findUnique({ where: this.own(id), include });
   }
