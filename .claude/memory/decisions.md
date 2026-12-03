@@ -348,8 +348,8 @@ Known limitations that are accepted for now.
 - A booking or inquiry already in flight can commit just as its business is suspended or its package unpublished.
 - Packages cannot be deleted, only unpublished; a slot with any booking cannot be deleted.
 - The package list is capped at 100 on the storefront and not paged in the dashboard. The public calendar reads availability by month (at most 1000 dates a month); the public package route and the dashboard slot list are still capped at 200.
-- No confirmation email (plan 4b), no read API for the audit log, no way yet to erase a customer (the schema allows it).
-- Queries behind public routes still hit the database on every request (cache in plan 4b).
+- Closed by plan 4b (2026-12-03): confirmation email. No read API for the audit log, no way yet to erase a customer (the schema allows it).
+- Closed by plan 4b (2026-12-03): the public catalog is cached.
 
 ## [2026-12-03] A business's calendar is reckoned in the API
 **Context:** Departures by day, weekly series and monthly availability all turn local dates into instants, and the web app must show the same days.
@@ -451,3 +451,31 @@ Known limitations that are accepted for now.
 - Journeys against a local stack need the raised limits that CI writes.
 - No API test sends a forwarded address from a trusted proxy; the Compose setting that names the proxies is tested, and forging was tried on the local stack.
 
+## [2026-12-03] The public catalog is cached in the API, by group and generation
+**Context:** Every storefront view read the business and its tours from the database.
+**Choice:** `plugins/cache.ts` keeps JSON in one Redis hash for each generation of a group. Groups: `business:<slug>` and `catalog:<tenantId>` (the tour list and each published tour). A service that changes one calls `cache.forget` after its commit, which starts a new generation, so a value read before the change cannot be served after it. Dates, places left and anything signed in are never cached. Taking a booking or question looks the business up in the database. A value stays `CATALOG_CACHE_TTL_SECONDS` (300; 0 turns it off). A generation made by reading lives no longer than that, because anybody can name a business that does not exist; one made by forgetting lives 7 days. The web server still caches nothing.
+**Alternatives considered:** Next caching pages (a second place to clear); deleting keys on change (a read in flight would put the old value back); no cache until the load test.
+**Trade-offs accepted:** A change made outside the app, or one whose `forget` failed because Redis did, shows up to the TTL late on pages. Redis is asked two or three things before a cached page is served.
+**Revisit when:** anything else public is cached, a second API instance runs (it shares the cache as it is), or the k6 run shows misses piling up.
+
+## [2026-12-03] Mail is a row in the outbox, sent by a worker in the API
+**Context:** Nobody was told of a booking or a question. A mail service that is down must not lose or delay either.
+**Choice:** The transaction that creates a booking or question, or confirms or cancels a booking, writes the `EmailOutbox` rows. `modules/email/worker.ts` claims one at a time by a conditional update, sends through Resend with `fetch` under the key `outbox/<row id>`, retries after 1 min, 5 min, 30 min, 2 h and 12 h, releases a row left claimed for 5 minutes, gives up after 48 hours and deletes settled rows after 30 days. `email.sent` and `email.failed` are audited; claims and retries are not. `RESEND_API_KEY` and `EMAIL_FROM` turn sending on together. Mail to a customer carries nothing they typed.
+**Alternatives considered:** Sending during the request; a queue in Redis (lost on restart, and written apart from the booking); Resend's SDK (a dependency for one request).
+**Trade-offs accepted:** Rows hold names, addresses and messages until they are deleted, and **while sending is off nothing is deleted**: they stay until it is turned on. Mail older than 48 hours is then dropped. A retried "received" mail can arrive after "confirmed". Resend remembers a key for 24 hours, so a row released and sent again after that could arrive twice.
+**Revisit when:** a second API instance runs (the claim already allows it), delivery reports are wanted (Resend webhooks), or a customer asks to be erased: their outbox rows have to go too.
+
+## [2026-12-03] The mail worker reads tenant-owned rows without a scope
+**Context:** One worker serves every business.
+**Choice:** Besides the places already listed, the queries at the foot of `modules/email/repository.ts` act on all outbox rows. Only `worker.ts` uses them. Everything that serves a request writes mail through `OutboxRepository`, which takes a `TenantScope`. The worker's tests keep their own database, `booking_worker_test`.
+**Alternatives considered:** A worker for each business.
+**Trade-offs accepted:** Held by review and tests, like the other unscoped queries.
+**Revisit when:** Row-Level Security arrives (Phase 3).
+
+## [2026-12-03] Open items after cache and email
+Known limitations that are accepted for now.
+
+- Nothing has ever been sent through the real Resend: no check calls it. Send one booking through it, from a verified domain, before relying on mail.
+- Anybody can have one "we received your booking request" mail sent to an address of their choosing for each booking they make, within the booking limit. It carries nothing they typed, but it takes places and counts against the sending quota.
+- A failed mail is only in the log, the row and the audit trail; no screen shows it.
+- The booking transaction now also reads the business and writes two rows while it holds the slot. Measure under the k6 run.

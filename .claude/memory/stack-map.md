@@ -16,7 +16,8 @@
 | ✓ Rate limiting (sliding window on Redis; what is counted) | `apps/api/src/plugins/limiter.ts`, `limits.ts` |
 | ✓ CSRF, Origin check, Helmet, CORS, cookie names (`cookieName`) | `apps/api/src/plugins/security.ts` |
 | ✓ Zod route validation | `apps/api/src/plugins/validation.ts` |
-| ✓ Redis client (cache planned) | `apps/api/src/plugins/redis.ts` |
+| ✓ Redis client | `apps/api/src/plugins/redis.ts` |
+| ✓ Public catalog cache (groups and generations) | `apps/api/src/plugins/cache.ts`, used by `modules/storefront/` |
 | ✓ Auth (login, me, refresh rotation, password change, logout); session cookies, Argon2id, refresh tokens | `apps/api/src/modules/auth/` (`cookies.ts`, `password.ts`, `tokens.ts`) |
 | ✓ Tenants, SUPER_ADMIN provisioning (`/api/admin/tenants`); `toTenantDto`, `toStaffDto` | `apps/api/src/modules/tenants/` |
 | ✓ Own tenant and staff management (`/api/tenant`, `/api/tenant/staff`); model for tenant-scoped modules | `apps/api/src/modules/staff/` |
@@ -27,7 +28,7 @@
 | ✓ Public availability by month | `apps/api/src/modules/storefront/` |
 | ✓ Inquiries | `apps/api/src/modules/inquiries/` |
 | ✓ Audit log writer (`writeAudit`, inside the caller's transaction) | `apps/api/src/modules/audit/` |
-| Email outbox + worker | `apps/api/src/modules/notifications/` |
+| ✓ Email: wording, outbox, Resend sender, worker (`startEmail` in `server.ts`) | `apps/api/src/modules/email/` |
 | Uploads (Phase 2) | `apps/api/src/modules/uploads/` |
 | Payments / Stripe webhooks (Phase 2) | `apps/api/src/modules/payments/` |
 | ✓ Prisma schema and migrations | `apps/api/prisma/` |

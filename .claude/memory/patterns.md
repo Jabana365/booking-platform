@@ -45,3 +45,8 @@
 **Use when:** a new route checks a password or lets the public write.
 **Example:** `apps/api/src/modules/storefront/controller.ts` (`config: { limit: 'public-write' }`; every route is already counted by address, and member routes by business).
 **Don't:** count in the handler: a refused or invalid request would then be free.
+
+## Changing something a visitor can see
+**Use when:** a service changes a business or its tours.
+**Example:** `apps/api/src/modules/packages/service.ts` (after the transaction, `cache.forget` for the group the change touched).
+**Don't:** forget inside the transaction (a read could put the old value back), or cache anything counted or signed in. A test that changes the database behind the app has to start it with `CATALOG_CACHE_TTL_SECONDS: '0'`.

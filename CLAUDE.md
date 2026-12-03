@@ -6,7 +6,7 @@
 > Approved brief and decisions: `docs/BRIEF.md`.
 
 **Goal:** Multi-tenant SaaS where travel/service businesses run a public booking storefront at `/t/<slug>` and manage inquiries, bookings and availability from a protected dashboard.
-**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation, auth, tenant provisioning, staff, and the booking engine, dashboard views and the web app built (plans 1, 2 and 3a to 3c, see `docs/superpowers/plans/`), then request limits and safe resending (plan 4a); no cache or email yet.
+**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation, auth, tenant provisioning, staff, and the booking engine, dashboard views and the web app built (plans 1, 2 and 3a to 3c, see `docs/superpowers/plans/`), then request limits and safe resending (plan 4a), then the catalog cache and email (plan 4b).
 **Live at:** not deployed
 
 ## Stack
@@ -17,7 +17,7 @@
 | Backend | Fastify 5 on Node LTS — modular monolith: controller → service → repository |
 | Shared | `packages/shared`: Zod 4 schemas, DTO types, role enums (used by web and api) |
 | Database | PostgreSQL 16, Prisma 7.x (`@prisma/adapter-pg`; do NOT use the Prisma 8 RC) |
-| Cache / limits | Redis 7 via `ioredis` — rate limits, tenant catalog cache (planned); request keys live on the booking in Postgres |
+| Cache / limits | Redis 7 via `ioredis` — rate limits, public catalog cache; request keys live on the booking in Postgres |
 | Auth | `@fastify/jwt` (15 min access) + rotating hashed refresh tokens, Argon2id, HttpOnly Secure SameSite=Strict cookies |
 | Email | Resend, sent from a Postgres `outbox` table by an in-process worker |
 | Payments (Phase 2) | Stripe Checkout + signed webhooks. Tenant payouts via Connect Standard — pending user confirmation |
@@ -71,7 +71,7 @@ Both seed commands read `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` (
 - Zero string-built SQL. Prisma query API only. If a hot-path needs raw SQL, it is a tagged-template parameterized query, one location, logged in `decisions.md` first.
 - Booking writes: optimistic `version` check via `updateMany` (treat `count !== 1` as a lost race, bounded retry), inside a transaction, plus the DB `CHECK (booked <= capacity)`. Never read-then-write without the version guard.
 - Every state change writes an `AuditLog` row in the same transaction.
-- Never cache anything authenticated or tenant-private in Redis or the Next fetch cache. Public catalog only, with explicit invalidation on every admin write (Redis key and Next revalidation tag).
+- Never cache anything authenticated or tenant-private in Redis or the Next fetch cache. Public catalog only, cleared by `cache.forget` after every change to it; the web server caches nothing.
 - Secrets from validated env only (`apps/api/src/config/env.ts`, fails fast at startup).
 - Cookies are SameSite=Strict, so web and api must stay on one origin behind Caddy (`/api/*` → api). Do not loosen to Lax without a `decisions.md` entry.
 - Memory budget on the droplet is tight: respect Compose memory limits, Prisma pool max 15, Postgres `max_connections` 50.
