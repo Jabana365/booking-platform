@@ -3,6 +3,7 @@ import {
   expectNoSidewaysScroll,
   newPassword,
   platform,
+  signedIn,
   signIn,
   test,
   unique,
@@ -36,4 +37,28 @@ test('the platform opens a business and suspends it', async ({ page, expectedRef
   await page.goto(`/t/${slug}`);
   const nothing = page.getByRole('heading', { name: 'There is nothing at this address' });
   await expect(nothing).toBeVisible();
+});
+
+test('the platform admin changes their password', async ({ page, context }) => {
+  const account = platform();
+  const changed = { ...account, password: newPassword() };
+  await signIn(page, account);
+  await page.getByRole('link', { name: 'Account', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await page.getByLabel('Current password').fill(account.password);
+  await page.getByLabel('New password').fill(changed.password);
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await expect(page.getByText('Password changed.')).toBeVisible();
+
+  // Put back whatever happens next, so that this and the other journeys can run again.
+  try {
+    await context.clearCookies();
+    await signIn(page, changed);
+    await expect(page.getByRole('link', { name: 'Businesses' })).toBeVisible();
+  } finally {
+    const api = await signedIn(changed);
+    const back = { currentPassword: changed.password, newPassword: account.password };
+    await api('POST', '/api/auth/password', back);
+  }
 });

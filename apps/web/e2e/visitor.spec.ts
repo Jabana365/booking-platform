@@ -59,6 +59,31 @@ test('a time that fills while the form is open leads back, with the details kept
   await expect(page.getByLabel('Name (required)')).toHaveValue('Vera Visitor');
 });
 
+test('a visitor whose answer was lost sends again, and books once', async ({ page }) => {
+  const business = await newBusiness();
+  await page.goto(business.tourPath);
+  await page.getByRole('link', { name: /10:00/ }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByLabel('Name (required)').fill('Vera Visitor');
+  await page.getByLabel('Email (required)').fill(`vera-${unique()}@example.com`);
+  // The API takes the first request and answers it; the answer never reaches the page.
+  let lost = false;
+  await page.route(`**/api/t/${business.slug}/bookings`, async (route) => {
+    if (lost) return route.continue();
+    lost = true;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+
+  await page.getByRole('button', { name: 'Request booking' }).click();
+  await expect(page.getByText('You can send it again: it will not book twice.')).toBeVisible();
+  await page.getByRole('button', { name: 'Request booking' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Booking request received' })).toBeVisible();
+  const { bookings } = await business.api<{ bookings: unknown[] }>('GET', '/api/tenant/bookings');
+  expect(bookings).toHaveLength(1);
+});
+
 test('a question reaches the business it was sent to and no other', async ({ page }) => {
   const asked = await newBusiness();
   const other = await newBusiness();
