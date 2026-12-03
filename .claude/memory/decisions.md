@@ -417,7 +417,7 @@ Known limitations that are accepted for now.
 | Account | password change | 10 | refused, 503 |
 | Address, per route | session refresh, adding staff | 10 | allowed |
 | Address | public booking and question together | 10 | allowed |
-| Business, public side | everything under `/api/t/<slug>` | 600 | allowed |
+| Business, public forms | its public booking and question, from every address | 600 | allowed |
 | Business, members | its signed-in tenant routes | 600 | allowed |
 
 "Address" means an IPv4 address, or the 64-bit network of an IPv6 one. A new route is counted by address without doing anything; a route that checks a password or writes for the public says so with `config: { limit }`. The API waits up to 2 s for Redis before it listens, so that the first requests are counted.
@@ -442,8 +442,8 @@ Known limitations that are accepted for now.
 ## [2026-12-03] Open items after the protections
 Known limitations that are accepted for now.
 
-- A business's public side shares one counter. At 600 a minute and about three reads a page, that is some 200 page views a minute across all its visitors, far below the brief's load target, and two addresses at their full rate can hold the storefront at 429. Its dashboard is unaffected. Decide the number, or what it counts, before deploying; the cache does not change it.
-- Sign-in is counted by address, not by account: a count per email would let anyone lock an owner out.
+- Closed on 2026-12-03: what a business's public limit counts (see below).
+- Sign-in is counted by address, not by account: a count per email would let anyone lock an owner out. Kept on 2026-12-03.
 - Must be checked before deploying: whether IPv6 visitors reach Caddy under their own address, or all as Docker's. If as Docker's, they share one allowance, and one of them can use up everybody's sign-ins and bookings. Docker Desktop shows every visitor under its own gateway, so nothing local settles it.
 - Sign-in and session refresh allow 10 a minute to everyone behind one address, such as a whole office.
 - On the question form, a changed resend is answered in words meant for a booking. Renaming a tour's address between a question and its resend makes the resend count as changed.
@@ -479,3 +479,17 @@ Known limitations that are accepted for now.
 - Anybody can have one "we received your booking request" mail sent to an address of their choosing for each booking they make, within the booking limit. It carries nothing they typed, but it takes places and counts against the sending quota.
 - A failed mail is only in the log, the row and the audit trail; no screen shows it.
 - The booking transaction now also reads the business and writes two rows while it holds the slot. Measure under the k6 run.
+
+## [2026-12-03] A Redis that goes silent is dropped, and a business is mailed 20 questions an hour
+**Context:** Found by the review of cache and email. A frozen Redis keeps its connections, so every storefront request waited out each command: 4 s a request and 7 s a page, measured. And every question queued a mail, so one address could queue 14,400 a day through the one Resend account all businesses share.
+**Choice:** `plugins/redis.ts` sets `socketTimeout` 800 ms, under the 1 s `commandTimeout`, so the connection is dropped before the first waiting command gives up, and the cache and the limiter see it as not ready until Redis answers again. Measured with Redis frozen: the first request 1.1 s, the next ones about 10 ms. `modules/inquiries/service.ts` writes no mail once a business has been asked more than 20 questions in the past hour; the question is kept and shown on the dashboard.
+**Alternatives considered:** A pause after a failed command in the cache alone (the limiter would still wait); booking mail ahead of question mail (the quota would still go); a worker that takes businesses in turn.
+**Trade-offs accepted:** One reply slower than 800 ms from a healthy Redis drops the connection for a moment: requests then go uncounted, and sign-in is refused until it is back. During a flood a real question is not mailed either, and nothing says so but the dashboard. Many businesses flooded at once can still fill the quota, and so can booking requests while places last.
+**Revisit when:** the k6 run shows Redis replies near 800 ms, an owner asks why a question was not mailed, or businesses sign themselves up.
+
+## [2026-12-03] A business's public limit counts bookings and questions only
+**Context:** Everything under `/api/t/<slug>` shared one count of 600 a minute: about 200 page views for all of a business's visitors, and two addresses at their full rate could hold its storefront at 429.
+**Choice:** The user's: only `public-write` routes count against the business, still `RATE_LIMIT_TENANT_PER_MIN` (600). Pages are counted by address (300 a minute) and mostly answered from the cache. The address is counted first, so a refused sender uses up nothing of the business's.
+**Alternatives considered:** A higher number for everything (the same two limits, only later); a second setting for reads.
+**Trade-offs accepted:** Reads spread over many addresses have no cap for each business, and dates and places left are read from the database every time. Sixty addresses at their full rate can still hold one business's forms at 429.
+**Revisit when:** the k6 run shows what reads cost, or one business's traffic slows the others.

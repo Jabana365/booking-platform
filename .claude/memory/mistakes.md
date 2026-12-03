@@ -151,3 +151,9 @@
 **Root cause:** Next reads links in view ahead. A tour page has a link for every open day, and each read ran the layout and the page title, two API requests each: about ninety per view.
 **Fix:** Storefront links turn prefetching off (`apps/web/components/storefront/link.tsx`); a journey fails if any page reads ahead.
 **Prevention:** Before setting a limit, count in the API log what one real visit costs on a production build.
+
+## [2026-12-03] A frozen Redis looked connected
+**Symptom:** With Redis frozen, each storefront request took 4 s, though a stopped Redis cost nothing.
+**Root cause:** The fast path asked only whether the connection was ready. A frozen process keeps it ready, so every command waited out `commandTimeout`.
+**Fix:** `socketTimeout` in `apps/api/src/plugins/redis.ts`, shorter than `commandTimeout`: at the same length the command gave up first and the next one still found the connection ready.
+**Prevention:** Test a dependency that is silent, not only one that is gone (`apps/api/test/redis.test.ts`; `docker compose pause`).
