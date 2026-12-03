@@ -45,10 +45,10 @@
 **Prevention:** A helper or lint rule that refuses `SET` without `EX`.
 
 ## [Seeded] Next.js caches authenticated data or serves a stale storefront
-**Symptom:** One user sees another's data, or an admin edit doesn't show on `/t/<slug>`.
-**Root cause:** Server-side `fetch` results are cached (or a page is statically rendered) without the right tag/`no-store`; invalidation hits Redis but not the Next cache (or vice versa).
-**Fix:** Authenticated fetches use `cache: 'no-store'` and forward cookies; public catalog fetches carry a per-tenant tag; admin writes delete the Redis key and call the revalidation route.
-**Prevention:** One invalidation function in the API that does both, covered by a test.
+**Symptom:** One user sees another's data, or an owner's change doesn't show on `/t/<slug>`.
+**Root cause:** The web server keeps a response it should not, or a change to the catalog misses `cache.forget` in the API.
+**Fix:** Server reads send `cache: 'no-store'` and the web server caches nothing; the only cache is the API's (`plugins/cache.ts`).
+**Prevention:** Every change to the public catalog calls `cache.forget`, covered by a test.
 
 ## [Seeded] Prisma `update` vs `updateMany` in optimistic locking
 **Symptom:** Overselling under concurrency, or an unhandled exception on a lost race.

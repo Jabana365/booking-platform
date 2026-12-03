@@ -43,5 +43,8 @@
 | ✓ UI pieces | `apps/web/components/ui/`, `components/field.tsx`, `problem.tsx`, `loading.tsx` |
 | ✓ End-to-end journeys (fixtures in `setup.ts`) | `apps/web/e2e/`, `apps/web/playwright.config.ts` |
 | ✓ Docker / reverse proxy | `docker-compose.yml`, `docker-compose.dev.yml`, `Caddyfile`, `apps/*/Dockerfile` |
-| Backup and load-test scripts | `ops/backup-pg.sh`, `ops/k6/booking-1000.js` |
+| ✓ Backups: the image, one backup, proof that it restores, and the check of both | `ops/backup.Dockerfile`, `ops/backup-pg.sh`, `ops/restore-check.sh`, `ops/test-backup.sh`; Compose service `backup` |
+| ✓ Load test, its raised limits and the two-core rehearsal | `ops/k6/` |
+| ✓ Release images (on a `release-*` tag) | `.github/workflows/release.yml` |
+| ✓ Deploy guide | `docs/DEPLOY.md` |
 | Approved brief | `docs/BRIEF.md` |

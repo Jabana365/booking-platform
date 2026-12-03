@@ -517,3 +517,10 @@ Known limitations that are accepted for now.
 All five together peaked at 166% of the 200% there were. Postgres held at most 15 client connections, the pool's maximum; Redis used at most 4.7 MiB. Sampled every few seconds, so short peaks may be higher.
 **What it does not show:** the server. Its two shared virtual cores are slower than these, and rendering pages already took most of the CPU used here, so the same load may well saturate it. Only the run against the real server counts.
 **Revisit when:** that run is made. If the web server's CPU is what gives, the entry about Next.js says what was planned: move the storefront only.
+
+## [2026-12-04] The server pulls releases; backups are encrypted before they leave it
+**Context:** A 4 GB server should not build, and a backup holds every customer's data.
+**Choice:** The user's, by approving plan 5: a pushed `release-N` tag makes GitHub build the images into its registry, and Compose pulls them by `IMAGE_PREFIX` and `IMAGE_TAG`; going back is the previous tag. A backup is a `pg_dump` encrypted with age for a public key, so the server cannot read what it stored; the private key stays on the user's computer, where the monthly restore check runs. Backups older than 14 days are deleted, and only after a new one is stored. A real restore goes into a new database that is then swapped in by name. No `AAAA` record until a visitor over IPv6 is shown to be counted as themselves.
+**Alternatives considered:** Building on the server (memory); copying images over SSH (no record of what runs); unencrypted backups or server-side encryption (the storage keys would be enough to read them); restoring over the live database (nothing left if it fails half way).
+**Trade-offs accepted:** A lost private key loses every backup. Nothing alerts anyone when a backup fails. An erased customer stays in backups for up to 14 days.
+**Revisit when:** a second server, or a recovery point shorter than a day, is wanted.

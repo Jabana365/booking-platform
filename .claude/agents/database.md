@@ -16,7 +16,7 @@ Schema design, migrations, constraints, indexes, seeds, query performance and ba
 - **Required indexes:** `(tenantId, status, createdAt)` on Booking and Inquiry; `(tenantId, slug)` on Package; `(tenantId, startsAt)` on Slot; unique hash index on RefreshToken; `(status, nextAttemptAt)` on EmailOutbox.
 - **Required constraints (raw SQL inside a migration file, not runtime code):** `CHECK (booked >= 0 AND booked <= capacity)` on Slot — the final double-booking backstop.
 - **Raw SQL:** none at runtime. Migration files may contain DDL that Prisma cannot express (CHECK constraints). A runtime tagged-template query needs a `decisions.md` entry first.
-- **Backups:** `ops/backup-pg.sh` runs daily `pg_dump` (custom format) to DO Spaces with `BACKUP_RETENTION_DAYS` retention; restore must be tested on a scratch container before launch.
+- **Backups:** `ops/backup-pg.sh` stores an encrypted `pg_dump` (custom format) in DO Spaces with `BACKUP_RETENTION_DAYS` retention; `ops/restore-check.sh` proves one restores (`docs/DEPLOY.md`).
 - **Postgres tuning for 4 GB host:** `shared_buffers` about 512 MB, `max_connections` 50, `work_mem` small; set in Compose command args.
 
 ## Rules

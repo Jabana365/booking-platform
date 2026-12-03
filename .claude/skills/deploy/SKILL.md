@@ -5,41 +5,29 @@ description: Deploy booking-platform to the DigitalOcean droplet (Docker Compose
 
 # Deploy
 
-> Not deployable yet: no application code or Dockerfiles exist until Phase 1 step 1. Update the
-> commands below as `docker-compose.yml` and the registry choice are finalized.
+The commands are in `docs/DEPLOY.md`; follow it, do not retype it from memory.
 
-## 1 — Preconditions
+## Before
 - `pre-push-audit` passed
 - The user explicitly asked to deploy to production in this conversation
-- Images were built in CI or locally, never on the droplet
+- The release tag is pushed by the user, and the "Release images" workflow passed. Nothing is built on the server
+- Treat the server as read-only until the user approves the exact command
 
-## 2 — Deploy
-```bash
-# on the droplet, as the deploy user, in /opt/booking-platform
-docker compose pull
-docker compose run --rm api pnpm --filter api prisma migrate deploy   # only if the release contains a migration; state it first
-docker compose up -d api web          # restart only what changed
-docker compose ps
-```
-Data migrations and one-off scripts do NOT run as part of a code deploy — run them
-explicitly after, and verify with before/after counts. Take a `pg_dump` before any
-migration that drops or rewrites data.
+## Release (guide, sections 4 and 6)
+Back up, pull, migrate only if the release has a migration (say so first), `up -d --wait --no-build`.
+Data migrations and one-off scripts never run as part of a release.
 
-## 3 — Health check
+## Health
 ```bash
 curl -fsS -o /dev/null -w '%{http_code} %{time_total}s\n' https://$APP_DOMAIN/api/health
 curl -fsS -o /dev/null -w '%{http_code} %{time_total}s\n' https://$APP_DOMAIN/api/ready
 curl -fsS -o /dev/null -w '%{http_code} %{time_total}s\n' https://$APP_DOMAIN/t/<a-known-tenant-slug>
-docker stats --no-stream
+docker compose ps && docker stats --no-stream
 ```
-Also load one storefront page and confirm a recent admin edit is visible (cache invalidation works).
+Also load one storefront page and confirm a recent change by its owner shows.
 
-## 4 — Rollback
-```bash
-# redeploy the previous image tag
-IMAGE_TAG=<previous-tag> docker compose up -d api web
-# schema: migrations are forward-safe; restore from the pre-deploy pg_dump only if data was damaged
-```
+## A failed check
+Roll back (guide, section 6). Restore a backup only if data was damaged (section 5).
 
 ## Report
-Commit/image tag deployed, migration run (y/n), health check output, container memory, anything left for the user.
+Release tag, migration run (y/n), health check output, container memory, anything left for the user.

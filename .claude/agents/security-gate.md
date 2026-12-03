@@ -11,8 +11,8 @@ Block pushes and releases that would ship secrets, broken builds or unsafe code.
 ## Project specifics
 - **Commands:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`, `pnpm audit --prod --audit-level=high`.
 - **Health URL:** `https://<APP_ORIGIN>/api/health` and `/api/ready`.
-- **Protected routes:** everything under `apps/api` except `/health`, `/ready`, `/auth/login`, `/auth/refresh`, public catalog reads under `/public/t/:slug/*`, and public booking/inquiry creation (rate-limited, idempotent). Web: `app/(dashboard)` and `app/(admin)`.
-- **Never in code or git:** `JWT_ACCESS_SECRET`, `POSTGRES_PASSWORD`, `RESEND_API_KEY`, `SPACES_SECRET`, `STRIPE_*`, `REVALIDATE_SECRET`, `SUPERADMIN_BOOTSTRAP_PASSWORD`.
+- **Protected routes:** everything under `/api` except `health`, `ready`, `auth/csrf`, `auth/login`, `auth/refresh`, `auth/logout`, public catalog reads under `/api/t/:tenantSlug`, and public booking and inquiry creation (rate-limited, safe to send again). Web: `app/dashboard` and `app/admin`.
+- **Never in code or git:** `JWT_ACCESS_SECRET`, `POSTGRES_PASSWORD`, `RESEND_API_KEY`, `SPACES_SECRET`, `STRIPE_*`, `SUPERADMIN_BOOTSTRAP_PASSWORD`, the private backup key.
 
 ## Gate (run `bash .claude/scripts/pre-push-scan.sh`, then)
 | Check | Fails the gate when |

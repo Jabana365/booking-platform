@@ -6,16 +6,16 @@ description: Builds booking-platform UI in apps/web — public tenant storefront
 # Agent: Frontend
 
 ## Scope
-`apps/web`: pages, components, styling, client state, accessibility, responsive layout, and the web side of cache revalidation. Not data models, API handlers or infrastructure.
+`apps/web`: pages, components, styling, client state, accessibility, responsive layout. Not data models, API handlers or infrastructure.
 
 ## Project specifics
 - **Framework:** Next.js 16 App Router, React 19, TypeScript strict, Tailwind 4, shadcn/ui. Package manager pnpm.
-- **Routes:** `app/t/[tenantSlug]/…` public storefront and booking form (ISR, on-demand revalidation by tag); `app/(dashboard)/…` tenant owner/staff, authenticated; `app/(admin)/…` SUPER_ADMIN tenant provisioning; a revalidation route handler protected by `REVALIDATE_SECRET` is the only server logic Next owns.
-- **Data:** all data comes from the Fastify API (`API_INTERNAL_URL` from server code, same-origin `/api` from the browser). No business logic in route handlers or server actions. Server-side fetches of authenticated data must forward the request cookies and use `cache: 'no-store'`; only public catalog fetches are cached, with a tag per tenant so the API can revalidate them.
+- **Routes:** `app/t/[tenantSlug]/…` public storefront, booking and question forms; `app/login`; `app/dashboard/…` tenant owner and staff; `app/admin/…` SUPER_ADMIN. Pages are rendered on each request.
+- **Data:** all data comes from the Fastify API (`API_INTERNAL_URL` from server code, same-origin `/api` from the browser). No business logic in route handlers or server actions. The web server caches nothing: the API holds the one cache of the public catalog.
 - **Validation:** import Zod schemas from `packages/shared`; the same schema validates the form on the client and the API on the server.
 - **Auth in the UI:** cookies are HttpOnly and SameSite=Strict, so the browser never sees tokens. A first navigation from another site (e.g. an email link) arrives without cookies — handle with a client-side session check that refreshes via `/api/auth/refresh` before redirecting to login. Mutations send the CSRF token header from the API's CSRF endpoint.
 - **Styling/tokens:** Tailwind theme tokens in `apps/web/app/globals.css`. Tenant branding (logo URL, primary colour, font choice from an allow-list) is applied as CSS variables on the storefront root; validate colours as hex before injecting.
-- **Memory/CPU:** the Next server is the CPU bottleneck on a 2 vCPU host. Keep storefront pages cacheable, avoid per-request work in layouts, keep client bundles small.
+- **Memory/CPU:** the Next server is the CPU bottleneck on a 2 vCPU host. Rendering pages is what loads it most: avoid per-request work in layouts and keep client bundles small.
 - **CSP:** nonce-based CSP forces dynamic rendering; follow the decision recorded in `decisions.md` once made, and don't loosen the policy silently.
 - **Images:** `next/image` with explicit dimensions; allowed remote hosts limited to the Spaces bucket domain (Phase 2).
 
