@@ -22,6 +22,8 @@ const TOO_OLD_TO_SEND = 2 * DAY;
 const KEPT = 30 * DAY;
 const PER_RUN = 10;
 const EXPIRED_PER_RUN = 100;
+// Resend takes only so many sends a second from one account.
+const BETWEEN_SENDS = 500;
 
 type Settled = Parameters<typeof moveMail>[3] & { status: 'SENT' | 'FAILED' };
 
@@ -30,15 +32,19 @@ export function createEmailWorker({
   send,
   log,
   now = () => new Date(),
+  pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
 }: {
   prisma: PrismaClient;
   send: Send;
   log: Pick<FastifyBaseLogger, 'warn' | 'error'>;
   now?: () => Date;
+  pause?: (ms: number) => Promise<void>;
 }) {
   let stopping = false;
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<unknown> = Promise.resolve();
+  let busyUntil = 0;
+  let wake: () => void = () => {};
 
   const ago = (ms: number) => new Date(now().getTime() - ms);
 
@@ -82,7 +88,19 @@ export function createEmailWorker({
     if (result.ok) {
       return settle(mail, 'SENDING', { status: 'SENT', attempts, sentAt: now(), lastError: null });
     }
-    const { reason } = result;
+    const { reason, busyForMs } = result;
+    // Not this mail's failure, so no try is counted: only its age can end it.
+    if (busyForMs !== undefined) {
+      busyUntil = now().getTime() + busyForMs;
+      log.warn({ outboxId: mail.id, reason }, 'email held back, Resend is busy');
+      await moveMail(prisma, mail.id, 'SENDING', {
+        status: 'PENDING',
+        nextAttemptAt: new Date(busyUntil),
+        lastError: reason,
+        updatedAt: now(),
+      });
+      return;
+    }
     const wait = result.permanent ? undefined : WAITS[mail.attempts];
     if (wait === undefined) {
       log.warn({ outboxId: mail.id, reason }, 'email not sent, giving up');
@@ -98,9 +116,21 @@ export function createEmailWorker({
     });
   }
 
+  const mayAsk = () => !stopping && now().getTime() >= busyUntil;
+
+  // Cut short by a stop.
+  const rest = () =>
+    Promise.race([pause(BETWEEN_SENDS), new Promise<void>((resolve) => (wake = resolve))]);
+
   async function runOnce(): Promise<void> {
     await tidy();
-    for (let sent = 0; sent < PER_RUN && !stopping; sent += 1) {
+    for (let sent = 0; sent < PER_RUN && mayAsk(); sent += 1) {
+      if (sent > 0) {
+        // Waited out before the next mail is taken in hand, and only if there is one.
+        if (!(await findDue(prisma, now()))) return;
+        await rest();
+        if (stopping) return;
+      }
       const mail = await takeNext();
       if (!mail) return;
       await deliver(mail);
@@ -126,6 +156,7 @@ export function createEmailWorker({
     async stop(): Promise<void> {
       stopping = true;
       clearTimeout(timer);
+      wake();
       await running;
     },
   };

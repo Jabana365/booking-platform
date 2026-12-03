@@ -22,11 +22,14 @@ const secrets = ['amal@example.com', 'desk@example.com', 'Dear Amal', apiKey];
 const answer = (status: number, body: object = {}) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
 
-function setup(fetch = vi.fn<typeof globalThis.fetch>(() => answer(200, { id: 'x' }))) {
+function setup(
+  fetch = vi.fn<typeof globalThis.fetch>(() => answer(200, { id: 'x' })),
+  pause: (ms: number) => Promise<void> = () => Promise.resolve(),
+) {
   let at = Date.now() + 1000;
   const log = { warn: vi.fn(), error: vi.fn() };
   const send = createResendSender({ apiKey, from, fetch });
-  const make = () => createEmailWorker({ prisma, send, log, now: () => new Date(at) });
+  const make = () => createEmailWorker({ prisma, send, log, pause, now: () => new Date(at) });
   return {
     fetch,
     log,
@@ -117,7 +120,6 @@ describe('sending', () => {
   });
 
   it.each([
-    ['429', () => answer(429, { name: 'rate_limit_exceeded' }), '429 rate_limit_exceeded'],
     ['500', () => answer(500, { name: 'application_error' }), '500 application_error'],
     ['401', () => answer(401, { name: 'missing_api_key' }), '401 missing_api_key'],
     ['403', () => answer(403, { name: 'validation_error' }), '403 validation_error'],
@@ -190,6 +192,109 @@ describe('sending', () => {
       expect(said).not.toContain(secret);
       expect(lastError).not.toContain(secret);
     }
+  });
+});
+
+const busy =
+  (name = 'rate_limit_exceeded', retryAfter?: string) =>
+  () =>
+    Promise.resolve(
+      new Response(JSON.stringify({ name }), {
+        status: 429,
+        headers: retryAfter === undefined ? {} : { 'retry-after': retryAfter },
+      }),
+    );
+
+describe('when Resend says it is busy', () => {
+  it('holds the mail as long as asked, counts no try, and asks for nothing meanwhile', async () => {
+    const { worker, fetch, pass, now } = setup(vi.fn(busy('rate_limit_exceeded', '7')));
+    const first = await queued();
+    await queued();
+    await queued();
+
+    await worker.runOnce();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await row(first.id)).toMatchObject({
+      status: 'PENDING',
+      attempts: 0,
+      lastError: '429 rate_limit_exceeded',
+      nextAttemptAt: new Date(now() + 7000),
+    });
+    pass(6999);
+    await worker.runOnce();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    pass(1);
+    await worker.runOnce();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a quota used up for the day', busy('daily_quota_exceeded'), HOUR],
+    ['a quota used up for the month', busy('monthly_quota_exceeded'), HOUR],
+    ['no time given', busy(), MINUTE],
+    ['a date for a time', busy('rate_limit_exceeded', 'Fri, 04 Dec 2026 12:00:00 GMT'), MINUTE],
+    ['no wait at all', busy('rate_limit_exceeded', '0'), 1000],
+    ['a wait of days', busy('rate_limit_exceeded', '999999'), HOUR],
+  ])('holds a mail after %s', async (_n, answers, wait) => {
+    const { worker, now } = setup(vi.fn(answers));
+    const mail = await queued();
+
+    await worker.runOnce();
+
+    const held = { status: 'PENDING', attempts: 0, nextAttemptAt: new Date(now() + wait) };
+    expect(await row(mail.id)).toMatchObject(held);
+  });
+
+  it('gives a mail up only when it is two days old', async () => {
+    const { worker, pass, now } = setup(vi.fn(busy('daily_quota_exceeded')));
+    const mail = await queued({ createdAt: new Date(now() - 47 * HOUR) });
+
+    await worker.runOnce();
+    expect(await row(mail.id)).toMatchObject({ status: 'PENDING', attempts: 0 });
+    pass(2 * HOUR);
+    await worker.runOnce();
+
+    expect(await row(mail.id)).toMatchObject({ status: 'FAILED', lastError: 'expired' });
+  });
+});
+
+describe('the pace', () => {
+  it('leaves half a second between sends, and none before the first or after the last', async () => {
+    const did: string[] = [];
+    const { worker } = setup(
+      vi.fn(() => {
+        did.push('send');
+        return answer(200);
+      }),
+      (ms) => {
+        did.push(`pause ${ms}`);
+        return Promise.resolve();
+      },
+    );
+    for (let n = 0; n < 3; n += 1) await queued();
+
+    await worker.runOnce();
+
+    expect(did).toEqual(['send', 'pause 500', 'send', 'pause 500', 'send']);
+  });
+
+  it('is not waited out by a worker that is stopped', async () => {
+    const pause = vi.fn(() => new Promise<void>(() => {}));
+    const fetch = vi.fn<typeof globalThis.fetch>(() => answer(200));
+    const send = createResendSender({ apiKey, from, fetch });
+    const log = { warn: vi.fn(), error: vi.fn() };
+    const worker = createEmailWorker({ prisma, send, log, pause });
+    onTestFinished(() => worker.stop());
+    await queued({ nextAttemptAt: new Date(Date.now() - 2 * MINUTE) });
+    const next = await queued({ nextAttemptAt: new Date(Date.now() - MINUTE) });
+    worker.start(20);
+    await vi.waitFor(() => expect(pause).toHaveBeenCalled());
+
+    await worker.stop();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await row(next.id)).toMatchObject({ status: 'PENDING' });
   });
 });
 

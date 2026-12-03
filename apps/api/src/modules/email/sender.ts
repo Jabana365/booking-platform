@@ -1,12 +1,27 @@
 import type { Mail } from './templates.js';
 
-export type SendResult = { ok: true } | { ok: false; permanent: boolean; reason: string };
+export type SendResult =
+  | { ok: true }
+  // `busyForMs`: Resend takes nothing from this account for so long, whichever mail it is.
+  | { ok: false; permanent: boolean; reason: string; busyForMs?: number };
 
 export type Outgoing = Mail & { id: string };
 
 export type Send = (mail: Outgoing) => Promise<SendResult>;
 
 const TIMEOUT_MS = 5000;
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+
+// As long as Resend asks, when it says so in seconds. A quota that is used up says nothing useful
+// for a long while; anything else is soon over.
+function busyFor(response: Response, name: string): number {
+  const asked = response.headers.get('retry-after') ?? '';
+  const quota = name === 'daily_quota_exceeded' || name === 'monthly_quota_exceeded';
+  const wait = /^\d+$/.test(asked) ? Number(asked) * SECOND : quota ? HOUR : MINUTE;
+  return Math.min(HOUR, Math.max(SECOND, wait));
+}
 
 // What may well succeed later: a key or a domain that is not set up yet, a quota, a busy or broken
 // service, and a send of the same mail that Resend has not finished.
@@ -58,6 +73,7 @@ export function createResendSender({
         ok: false,
         permanent: !worthRetrying(response.status, name),
         reason: name ? `${response.status} ${name}` : String(response.status),
+        busyForMs: response.status === 429 ? busyFor(response, name) : undefined,
       };
     } catch (error) {
       const timedOut = error instanceof Error && error.name === 'TimeoutError';
