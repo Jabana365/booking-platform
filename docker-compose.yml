@@ -84,6 +84,8 @@ services:
       RATE_LIMIT_AUTH_PER_MIN: ${RATE_LIMIT_AUTH_PER_MIN:-}
       RATE_LIMIT_BOOKING_PER_MIN: ${RATE_LIMIT_BOOKING_PER_MIN:-}
       CATALOG_CACHE_TTL_SECONDS: ${CATALOG_CACHE_TTL_SECONDS:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
     networks: [edge, data]
     depends_on:
       db:

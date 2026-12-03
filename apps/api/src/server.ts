@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
 import { EnvError, loadEnv, type Env } from './config/env.js';
+import { startEmail } from './modules/email/worker.js';
 import { createPrisma } from './plugins/prisma.js';
 import { closeRedis, createRedis } from './plugins/redis.js';
 import { createShutdown } from './shutdown.js';
@@ -23,6 +24,7 @@ const env = readEnv();
 const prisma = createPrisma(env.DATABASE_URL, env.DB_POOL_MAX);
 const redis = createRedis(env.REDIS_URL);
 const app = await buildApp({ env, prisma, redis });
+startEmail({ app, env, prisma });
 
 const shutdown = createShutdown({
   app,

@@ -198,6 +198,35 @@ describe('loadEnv', () => {
   });
 });
 
+describe('sending email', () => {
+  const key = 're_s3cretvalue';
+  const sender = 's3cret sender <s3cret@example.com>';
+
+  it('is configured by the key and the sender together', () => {
+    expect(loadEnv({ ...base, RESEND_API_KEY: key, EMAIL_FROM: sender })).toMatchObject({
+      RESEND_API_KEY: key,
+      EMAIL_FROM: sender,
+    });
+  });
+
+  it('is off when neither is set, and empty counts as unset', () => {
+    for (const source of [base, { ...base, RESEND_API_KEY: '', EMAIL_FROM: '' }]) {
+      const env = loadEnv(source);
+      expect([env.RESEND_API_KEY, env.EMAIL_FROM]).toEqual([undefined, undefined]);
+    }
+  });
+
+  it.each([
+    ['RESEND_API_KEY', { RESEND_API_KEY: key, EMAIL_FROM: '' }],
+    ['EMAIL_FROM', { EMAIL_FROM: sender }],
+  ])('is refused with %s alone, naming both and printing neither', (_n, one) => {
+    const run = () => loadEnv({ ...base, ...one });
+
+    expect(run).toThrow(/RESEND_API_KEY and EMAIL_FROM: set both or neither/);
+    expect(run).not.toThrow(/s3cret/);
+  });
+});
+
 describe('loadSeedEnv', () => {
   const seed = {
     DATABASE_URL: 'postgresql://u@localhost:5432/x',

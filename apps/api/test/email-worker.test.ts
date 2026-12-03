@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Prisma } from '../src/generated/prisma/client.js';
 import { createResendSender } from '../src/modules/email/sender.js';
-import { createEmailWorker } from '../src/modules/email/worker.js';
+import { createEmailWorker, startEmail } from '../src/modules/email/worker.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createTenant } from './factories.js';
+import { startApp, testEnv } from './helpers.js';
 import { workerDatabaseUrl } from './test-env.js';
 
 const prisma = createPrisma(workerDatabaseUrl, 5);
@@ -315,5 +316,45 @@ describe('a running worker', () => {
     expect(await row(second.id)).toMatchObject({ status: 'PENDING' });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(slow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the app', () => {
+  const configured = { RESEND_API_KEY: apiKey, EMAIL_FROM: from };
+
+  // Stopping with the app is what keeps a mail in hand from losing the database under it.
+  it('sends mail when both are set, and closes only when the mail in hand is done', async () => {
+    let arrive: () => void = () => {};
+    const slow = vi.fn<typeof globalThis.fetch>(
+      () => new Promise((resolve) => (arrive = () => resolve(new Response('{}')))),
+    );
+    const mail = await queued({ nextAttemptAt: new Date(Date.now() - MINUTE) });
+    const app = await startApp();
+
+    startEmail({ app, env: testEnv(configured), prisma, fetch: slow });
+    await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(1));
+    let closed = false;
+    const closing = app.close().then(() => (closed = true));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(closed).toBe(false);
+    arrive();
+    await closing;
+    expect(await row(mail.id)).toMatchObject({ status: 'SENT' });
+    expect((slow.mock.calls[0]?.[1]?.body as string) ?? '').toContain(from);
+  });
+
+  it('leaves mail waiting, and says so once, when they are not', async () => {
+    const mail = await queued({ nextAttemptAt: new Date(Date.now() - MINUTE) });
+    const app = await startApp();
+    const warn = vi.spyOn(app.log, 'warn');
+    const never = vi.fn<typeof globalThis.fetch>();
+
+    startEmail({ app, env: testEnv(), prisma, fetch: never });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(warn.mock.calls).toEqual([['email is not configured; messages wait in the outbox']]);
+    expect(never).not.toHaveBeenCalled();
+    expect(await row(mail.id)).toMatchObject({ status: 'PENDING', attempts: 0 });
   });
 });

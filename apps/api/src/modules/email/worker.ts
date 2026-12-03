@@ -1,4 +1,5 @@
-import type { FastifyBaseLogger } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
+import type { Env } from '../../config/env.js';
 import type { $Enums, PrismaClient } from '../../generated/prisma/client.js';
 import { writeAudit } from '../audit/repository.js';
 import {
@@ -9,7 +10,7 @@ import {
   moveMail,
   releaseClaimed,
 } from './repository.js';
-import type { Send } from './sender.js';
+import { createResendSender, type Send } from './sender.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -128,4 +129,27 @@ export function createEmailWorker({
       await running;
     },
   };
+}
+
+export function startEmail({
+  app,
+  env,
+  prisma,
+  fetch = globalThis.fetch,
+}: {
+  app: FastifyInstance;
+  env: Env;
+  prisma: PrismaClient;
+  fetch?: typeof globalThis.fetch;
+}): void {
+  const { RESEND_API_KEY: apiKey, EMAIL_FROM: from } = env;
+  if (apiKey === undefined || from === undefined) {
+    app.log.warn('email is not configured; messages wait in the outbox');
+    return;
+  }
+  const send = createResendSender({ apiKey, from, fetch });
+  const worker = createEmailWorker({ prisma, send, log: app.log });
+  // Stopped as the app closes, which is before the database does.
+  app.addHook('onClose', () => worker.stop());
+  worker.start();
 }

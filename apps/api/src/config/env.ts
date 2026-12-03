@@ -101,6 +101,9 @@ const schema = z.object({
   RATE_LIMIT_BOOKING_PER_MIN: perMinute(10),
   // 0 turns the cache off.
   CATALOG_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).max(3600).default(300),
+  // Both or neither; without them mail waits in the outbox.
+  RESEND_API_KEY: z.string().min(1).optional(),
+  EMAIL_FROM: z.string().min(1).optional(),
 });
 
 // Everything the API reads, so that a test can hold the Compose file to it.
@@ -142,6 +145,9 @@ export function loadEnv(source: Source): Env {
   }
   if (set.JWT_ACCESS_SECRET && set.JWT_ACCESS_SECRET === set.COOKIE_SECRET) {
     problems.push('COOKIE_SECRET: must differ from JWT_ACCESS_SECRET');
+  }
+  if ((set.RESEND_API_KEY === undefined) !== (set.EMAIL_FROM === undefined)) {
+    problems.push('RESEND_API_KEY and EMAIL_FROM: set both or neither');
   }
   return parse(schema, set, problems);
 }
