@@ -53,7 +53,12 @@ export async function buildApp({
   await app.register(slotRoutes, { prefix: '/api', prisma });
   await app.register(bookingRoutes, { prefix: '/api', prisma });
   await app.register(inquiryRoutes, { prefix: '/api', prisma });
-  await app.register(storefrontRoutes, { prefix: '/api', prisma, cache });
+  await app.register(storefrontRoutes, {
+    prefix: '/api',
+    prisma,
+    cache,
+    origin: env.APP_ORIGIN,
+  });
 
   return app;
 }

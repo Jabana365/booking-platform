@@ -20,7 +20,7 @@ type TenantParams = z.infer<typeof tenantSlugParamsSchema>;
 // Public: the tenant is the one the slug in the path names, and nothing else about the caller counts.
 export function storefrontRoutes(
   app: FastifyInstance,
-  { prisma, cache }: { prisma: PrismaClient; cache: Cache },
+  { prisma, cache, origin }: { prisma: PrismaClient; cache: Cache; origin: string },
 ): void {
   const business = { schema: { params: tenantSlugParamsSchema, querystring: noQuerySchema } };
 
@@ -75,7 +75,8 @@ export function storefrontRoutes(
     async (request, reply) => {
       const { scope, storefront } = await resolveStorefront(prisma, request.params.tenantSlug);
       const key = request.headers['idempotency-key'];
-      const booking = await createBooking(prisma, scope, storefront.currency, request.body, key);
+      const business = { currency: storefront.currency, origin };
+      const booking = await createBooking(prisma, scope, business, request.body, key);
       return reply.code(201).send({ booking });
     },
   );

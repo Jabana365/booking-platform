@@ -12,6 +12,13 @@ import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import type { TenantContext, TenantScope } from '../../plugins/auth.js';
 import { writeAudit } from '../audit/repository.js';
+import { OutboxRepository } from '../email/repository.js';
+import {
+  bookingCancelled,
+  bookingConfirmed,
+  bookingForBusiness,
+  bookingReceived,
+} from '../email/templates.js';
 import { inTurn, LostRace, retryOnLostRace } from '../slots/race.js';
 import { SlotRepository } from '../slots/repository.js';
 import { slotNotFound } from '../slots/service.js';
@@ -89,12 +96,23 @@ function sameRequest(
   );
 }
 
+// What a mail says about a booking.
+function toBooked(
+  booking: Pick<BookingRecord, 'reference' | 'partySize' | 'totalCents' | 'currency'>,
+  slot: { startsAt: Date; package: { title: string } },
+) {
+  const { reference, partySize, totalCents, currency } = booking;
+  const { startsAt, package: tour } = slot;
+  return { reference, packageTitle: tour.title, startsAt, partySize, totalCents, currency };
+}
+
 // What a visitor does: no user is behind it, and the price is whatever the package costs now.
 // With a key, the same request sent again is answered like the first and writes nothing.
 export async function createBooking(
   prisma: PrismaClient,
   scope: TenantScope,
-  currency: string,
+  // The business's currency, and the origin its dashboard is reached at.
+  { currency, origin }: { currency: string; origin: string },
   input: z.infer<typeof createBookingSchema>,
   key?: string,
 ): Promise<BookingConfirmationDto> {
@@ -131,6 +149,19 @@ export async function createBooking(
         entityId: booking.id,
         metadata: { slotId, partySize },
       });
+      // Written here, so that there is mail for every booking and for no other.
+      const outbox = new OutboxRepository(tx, scope);
+      const business = await outbox.business();
+      const booked = toBooked(booking, slot);
+      await outbox.add(bookingReceived(business, booked, customer.customerEmail));
+      const asked = {
+        name: customer.customerName,
+        email: customer.customerEmail,
+        phone: customer.customerPhone ?? null,
+        notes: customer.notes ?? null,
+      };
+      const link = `${origin}/dashboard/bookings?booking=${booking.id}`;
+      await outbox.add(bookingForBusiness(business, booked, asked, link));
       return toConfirmation(booking, slot);
     });
 
@@ -223,6 +254,13 @@ export function createBookingService(prisma: PrismaClient, context: TenantContex
               entityId: id,
               metadata: { from, to },
             });
+            // The customer hears the outcome, unless they have been erased since they asked.
+            if (to !== 'COMPLETED' && booking.customerEmail !== null) {
+              const outbox = new OutboxRepository(tx, context);
+              const write = to === 'CONFIRMED' ? bookingConfirmed : bookingCancelled;
+              const booked = toBooked(booking, booking.slot);
+              await outbox.add(write(await outbox.business(), booked, booking.customerEmail));
+            }
             return toBookingDto({ ...booking, status: to });
           }),
         );

@@ -9,6 +9,8 @@ import type { PrismaClient } from '../../generated/prisma/client.js';
 import type { TenantContext, TenantScope } from '../../plugins/auth.js';
 import { writeAudit } from '../audit/repository.js';
 import { sentOtherwise } from '../bookings/service.js';
+import { OutboxRepository } from '../email/repository.js';
+import { inquiryForBusiness } from '../email/templates.js';
 import { PackageRepository } from '../packages/repository.js';
 import { packageNotFound } from '../packages/service.js';
 import { LostRace, retryOnLostRace } from '../slots/race.js';
@@ -55,12 +57,12 @@ export async function createInquiry(
         if (!same) throw sentOtherwise();
         return;
       }
-      let packageId: string | null = null;
+      let about = null;
       if (packageSlug !== undefined) {
-        const about = await new PackageRepository(tx, scope).findPublished(packageSlug);
+        about = await new PackageRepository(tx, scope).findPublished(packageSlug);
         if (!about) throw packageNotFound();
-        packageId = about.id;
       }
+      const packageId = about?.id ?? null;
       const inquiry = await inquiries.create({ ...question, packageId, idempotencyKey: key });
       await writeAudit(tx, {
         tenantId: scope.tenantId,
@@ -69,6 +71,16 @@ export async function createInquiry(
         entityType: 'Inquiry',
         entityId: inquiry.id,
       });
+      const outbox = new OutboxRepository(tx, scope);
+      await outbox.add(
+        inquiryForBusiness(await outbox.business(), {
+          name: question.name,
+          email: question.email,
+          phone: question.phone ?? null,
+          message: question.message,
+          packageTitle: about?.title ?? null,
+        }),
+      );
     });
 
   await retryOnLostRace(() =>
