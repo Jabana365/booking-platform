@@ -12,6 +12,7 @@ export type NewBooking = Pick<
   | 'customerEmail'
   | 'customerPhone'
   | 'notes'
+  | 'idempotencyKey'
 >;
 
 const include = {
@@ -43,6 +44,12 @@ export class BookingRepository {
 
   find(id: string) {
     return this.db.booking.findUnique({ where: this.own(id), include });
+  }
+
+  // The booking a request with this key has already made.
+  findByKey(idempotencyKey: string) {
+    const tenantId_idempotencyKey = { tenantId: this.scope.tenantId, idempotencyKey };
+    return this.db.booking.findUnique({ where: { tenantId_idempotencyKey }, include });
   }
 
   findPosition(id: string) {
@@ -128,7 +135,7 @@ export class BookingRepository {
   // Fields are picked one by one, so that nothing handed in can set the tenant or the status.
   create(data: NewBooking) {
     const { slotId, reference, partySize, totalCents, currency } = data;
-    const { customerName, customerEmail, customerPhone, notes } = data;
+    const { customerName, customerEmail, customerPhone, notes, idempotencyKey } = data;
     return this.db.booking.create({
       data: {
         tenantId: this.scope.tenantId,
@@ -141,6 +148,7 @@ export class BookingRepository {
         customerEmail,
         customerPhone,
         notes,
+        idempotencyKey,
       },
     });
   }

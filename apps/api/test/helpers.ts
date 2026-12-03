@@ -66,6 +66,7 @@ export function client(app: FastifyInstance, origin = testEnv().APP_ORIGIN, addr
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     url: string,
     body?: object | string,
+    headers?: Record<string, string>,
   ) {
     const { csrfToken } = (await get('/api/auth/csrf')).json<{ csrfToken: string }>();
     return request({
@@ -75,6 +76,7 @@ export function client(app: FastifyInstance, origin = testEnv().APP_ORIGIN, addr
         origin,
         'x-csrf-token': csrfToken,
         ...(body !== undefined && { 'content-type': 'application/json' }),
+        ...headers,
       },
       payload: typeof body === 'object' ? JSON.stringify(body) : body,
     });

@@ -8,7 +8,7 @@ export type InquiryRecord = Prisma.InquiryGetPayload<{ include: typeof include }
 
 export type NewInquiry = Pick<
   Prisma.InquiryUncheckedCreateInput,
-  'packageId' | 'name' | 'email' | 'phone' | 'message'
+  'packageId' | 'name' | 'email' | 'phone' | 'message' | 'idempotencyKey'
 >;
 
 export class InquiryRepository {
@@ -22,9 +22,20 @@ export class InquiryRepository {
   }
 
   // Fields are picked one by one, so that nothing handed in can set the tenant or the status.
-  create({ packageId, name, email, phone, message }: NewInquiry) {
+  create({ packageId, name, email, phone, message, idempotencyKey }: NewInquiry) {
     const { tenantId } = this.scope;
-    return this.db.inquiry.create({ data: { tenantId, packageId, name, email, phone, message } });
+    return this.db.inquiry.create({
+      data: { tenantId, packageId, name, email, phone, message, idempotencyKey },
+    });
+  }
+
+  // The question a request with this key has already left.
+  findByKey(idempotencyKey: string) {
+    const tenantId_idempotencyKey = { tenantId: this.scope.tenantId, idempotencyKey };
+    return this.db.inquiry.findUnique({
+      where: { tenantId_idempotencyKey },
+      include: { package: { select: { slug: true } } },
+    });
   }
 
   find(id: string) {

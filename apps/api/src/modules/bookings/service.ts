@@ -31,6 +31,8 @@ const failure = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
 const noPlaces = () => failure(409, 'Not enough places left');
 const bookingNotFound = () => failure(404, 'Booking not found');
+export const sentOtherwise = () =>
+  failure(422, 'This request was already sent with different details');
 
 export function toBookingDto({ slot, ...booking }: BookingRecord): BookingDto {
   return {
@@ -54,27 +56,72 @@ export function toBookingDto({ slot, ...booking }: BookingRecord): BookingDto {
   };
 }
 
+// What the visitor is told about a booking, now and whenever the same request is sent again.
+function toConfirmation(
+  booking: Pick<BookingRecord, 'reference' | 'status' | 'partySize' | 'totalCents' | 'currency'>,
+  slot: { startsAt: Date; package: { title: string } },
+): BookingConfirmationDto {
+  const { reference, status, partySize, totalCents, currency } = booking;
+  const startsAt = slot.startsAt.toISOString();
+  return {
+    reference,
+    status,
+    packageTitle: slot.package.title,
+    startsAt,
+    partySize,
+    totalCents,
+    currency,
+  };
+}
+
+// What a visitor typed or chose, compared with what is stored. A field left out is stored as null.
+function sameRequest(
+  stored: BookingRecord,
+  sent: z.infer<typeof createBookingSchema>,
+): boolean {
+  return (
+    stored.slotId === sent.slotId &&
+    stored.partySize === sent.partySize &&
+    stored.customerName === sent.customerName &&
+    stored.customerEmail === sent.customerEmail &&
+    stored.customerPhone === (sent.customerPhone ?? null) &&
+    stored.notes === (sent.notes ?? null)
+  );
+}
+
 // What a visitor does: no user is behind it, and the price is whatever the package costs now.
+// With a key, the same request sent again is answered like the first and writes nothing.
 export async function createBooking(
   prisma: PrismaClient,
   scope: TenantScope,
   currency: string,
-  { slotId, partySize, ...customer }: z.infer<typeof createBookingSchema>,
+  input: z.infer<typeof createBookingSchema>,
+  key?: string,
 ): Promise<BookingConfirmationDto> {
+  const { slotId, partySize, ...customer } = input;
   const attempt = () =>
     prisma.$transaction(async (tx) => {
       const slots = new SlotRepository(tx, scope);
+      const bookings = new BookingRepository(tx, scope);
       const slot = await slots.findBookable(slotId, new Date());
+      // Looked up after the slot: a first send that filled it is then seen here as well. And
+      // before the slot is judged, which may have filled or passed since that first send.
+      const first = key === undefined ? null : await bookings.findByKey(key);
+      if (first) {
+        if (!sameRequest(first, input)) throw sentOtherwise();
+        return toConfirmation(first, first.slot);
+      }
       if (!slot) throw slotNotFound();
       if (slot.capacity - slot.booked < partySize) throw noPlaces();
       if (!(await slots.adjustBooked(slot, partySize))) throw new LostRace();
-      const booking = await new BookingRepository(tx, scope).create({
+      const booking = await bookings.create({
         ...customer,
         slotId,
         partySize,
         reference: newReference(),
         totalCents: slot.package.priceCents * partySize,
         currency,
+        idempotencyKey: key,
       });
       await writeAudit(tx, {
         tenantId: scope.tenantId,
@@ -84,21 +131,14 @@ export async function createBooking(
         entityId: booking.id,
         metadata: { slotId, partySize },
       });
-      return {
-        reference: booking.reference,
-        status: booking.status,
-        packageTitle: slot.package.title,
-        startsAt: slot.startsAt.toISOString(),
-        partySize,
-        totalCents: booking.totalCents,
-        currency,
-      };
+      return toConfirmation(booking, slot);
     });
 
   return inTurn(slotId, () =>
     retryOnLostRace(() =>
       attempt().catch((error: unknown) => {
-        // The only unique value a booking brings is its random reference: draw another.
+        // Either its random reference is taken, and another is drawn, or its key is: then the
+        // first send has been written meanwhile and the next attempt finds it.
         throw isDuplicate(error) ? new LostRace() : error;
       }),
     ),

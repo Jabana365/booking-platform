@@ -9,6 +9,10 @@ import {
 } from './enums.js';
 import { slugSchema } from './tenants.js';
 
+// A browser sends the same key with the same request until it hears that it arrived. Loose, because
+// a request carries many other headers.
+export const requestKeyHeadersSchema = z.looseObject({ 'idempotency-key': z.uuid().optional() });
+
 export const createBookingSchema = z.strictObject({
   slotId: z.uuid(),
   partySize: z.int().min(1).max(100),

@@ -4,6 +4,7 @@ import {
   createInquirySchema,
   noQuerySchema,
   publicPackageParamsSchema,
+  requestKeyHeadersSchema,
   tenantSlugParamsSchema,
 } from '@booking/shared';
 import type { FastifyInstance } from 'fastify';
@@ -52,36 +53,47 @@ export function storefrontRoutes(app: FastifyInstance, { prisma }: { prisma: Pri
     },
   );
 
-  app.post<{ Params: TenantParams; Body: z.infer<typeof createBookingSchema> }>(
+  app.post<{
+    Params: TenantParams;
+    Headers: z.infer<typeof requestKeyHeadersSchema>;
+    Body: z.infer<typeof createBookingSchema>;
+  }>(
     '/t/:tenantSlug/bookings',
     {
       config: { limit: 'public-write' },
       schema: {
         params: tenantSlugParamsSchema,
+        headers: requestKeyHeadersSchema,
         body: createBookingSchema,
         querystring: noQuerySchema,
       },
     },
     async (request, reply) => {
       const { scope, storefront } = await resolveStorefront(prisma, request.params.tenantSlug);
-      const booking = await createBooking(prisma, scope, storefront.currency, request.body);
+      const key = request.headers['idempotency-key'];
+      const booking = await createBooking(prisma, scope, storefront.currency, request.body, key);
       return reply.code(201).send({ booking });
     },
   );
 
-  app.post<{ Params: TenantParams; Body: z.infer<typeof createInquirySchema> }>(
+  app.post<{
+    Params: TenantParams;
+    Headers: z.infer<typeof requestKeyHeadersSchema>;
+    Body: z.infer<typeof createInquirySchema>;
+  }>(
     '/t/:tenantSlug/inquiries',
     {
       config: { limit: 'public-write' },
       schema: {
         params: tenantSlugParamsSchema,
+        headers: requestKeyHeadersSchema,
         body: createInquirySchema,
         querystring: noQuerySchema,
       },
     },
     async (request, reply) => {
       const { scope } = await resolveStorefront(prisma, request.params.tenantSlug);
-      await createInquiry(prisma, scope, request.body);
+      await createInquiry(prisma, scope, request.body, request.headers['idempotency-key']);
       return reply.code(201).send({ received: true });
     },
   );

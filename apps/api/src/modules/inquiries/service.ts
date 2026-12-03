@@ -8,8 +8,11 @@ import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import type { TenantContext, TenantScope } from '../../plugins/auth.js';
 import { writeAudit } from '../audit/repository.js';
+import { sentOtherwise } from '../bookings/service.js';
 import { PackageRepository } from '../packages/repository.js';
 import { packageNotFound } from '../packages/service.js';
+import { LostRace, retryOnLostRace } from '../slots/race.js';
+import { isDuplicate } from '../tenants/repository.js';
 import { InquiryRepository, type InquiryRecord } from './repository.js';
 
 const failure = (statusCode: number, message: string) =>
@@ -30,28 +33,50 @@ function toInquiryDto({ package: about, ...inquiry }: InquiryRecord): InquiryDto
   };
 }
 
-// What a visitor does: no user is behind it.
+// What a visitor does: no user is behind it. With a key, the same question sent again is kept once.
 export async function createInquiry(
   prisma: PrismaClient,
   scope: TenantScope,
   { packageSlug, ...question }: z.infer<typeof createInquirySchema>,
+  key?: string,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    let packageId: string | null = null;
-    if (packageSlug !== undefined) {
-      const about = await new PackageRepository(tx, scope).findPublished(packageSlug);
-      if (!about) throw packageNotFound();
-      packageId = about.id;
-    }
-    const inquiry = await new InquiryRepository(tx, scope).create({ ...question, packageId });
-    await writeAudit(tx, {
-      tenantId: scope.tenantId,
-      actorUserId: null,
-      action: 'inquiry.created',
-      entityType: 'Inquiry',
-      entityId: inquiry.id,
+  const attempt = () =>
+    prisma.$transaction(async (tx) => {
+      const inquiries = new InquiryRepository(tx, scope);
+      // Looked up first: the tour asked about may have been taken down since the first send.
+      const first = key === undefined ? null : await inquiries.findByKey(key);
+      if (first) {
+        const same =
+          first.package?.slug === packageSlug &&
+          first.name === question.name &&
+          first.email === question.email &&
+          first.phone === (question.phone ?? null) &&
+          first.message === question.message;
+        if (!same) throw sentOtherwise();
+        return;
+      }
+      let packageId: string | null = null;
+      if (packageSlug !== undefined) {
+        const about = await new PackageRepository(tx, scope).findPublished(packageSlug);
+        if (!about) throw packageNotFound();
+        packageId = about.id;
+      }
+      const inquiry = await inquiries.create({ ...question, packageId, idempotencyKey: key });
+      await writeAudit(tx, {
+        tenantId: scope.tenantId,
+        actorUserId: null,
+        action: 'inquiry.created',
+        entityType: 'Inquiry',
+        entityId: inquiry.id,
+      });
     });
-  });
+
+  await retryOnLostRace(() =>
+    attempt().catch((error: unknown) => {
+      // The key is taken: the first send has been written meanwhile and the next attempt finds it.
+      throw isDuplicate(error) ? new LostRace() : error;
+    }),
+  );
 }
 
 export function createInquiryService(prisma: PrismaClient, context: TenantContext) {
