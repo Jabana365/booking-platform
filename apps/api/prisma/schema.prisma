@@ -212,6 +212,8 @@ model EmailOutbox {
   id            String       @id @default(uuid(7)) @db.Uuid
   tenantId      String?      @db.Uuid
   toEmail       String
+  // Who a reply reaches: the business for a customer, the visitor for the business.
+  replyTo       String?
   subject       String
   html          String
   text          String
