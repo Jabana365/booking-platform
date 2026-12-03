@@ -76,5 +76,14 @@ jobs:
           pnpm --filter web e2e
       - name: Back the database up and prove it restores
         run: ops/test-backup.sh
+      # A few users for a few seconds: that the test still fits the application, and nothing about
+      # speed, which a shared machine cannot say.
+      - name: Smoke the load test
+        run: |
+          set -a && . ./.env && set +a
+          docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo \
+            -e BASE_URL=http://localhost -e SUPERADMIN_EMAIL -e SUPERADMIN_BOOTSTRAP_PASSWORD \
+            -e VUS=2 -e RAMP=5s -e HOLD=20s -e ENFORCE_P95=false \
+            grafana/k6:2.4.0 run ops/k6/booking-1000.js
       - if: failure()
         run: docker compose logs

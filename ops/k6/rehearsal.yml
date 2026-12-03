@@ -1,0 +1,9 @@
+# Rehearses on a computer of one's own: everything shares two cores, as on the server. The memory
+# limits are already those of docker-compose.yml.
+#   docker compose -f docker-compose.yml -f ops/k6/rehearsal.yml up -d --wait
+services:
+  caddy: { cpuset: "0,1" }
+  web: { cpuset: "0,1" }
+  api: { cpuset: "0,1" }
+  db: { cpuset: "0,1" }
+  redis: { cpuset: "0,1" }

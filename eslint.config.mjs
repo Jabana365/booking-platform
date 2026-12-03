@@ -14,6 +14,11 @@ export default defineConfig(
   ]),
   js.configs.recommended,
   tseslint.configs.strict,
+  // Run by k6, which provides these.
+  {
+    files: ['ops/k6/**/*.js'],
+    languageOptions: { globals: { __ENV: 'readonly', console: 'readonly', crypto: 'readonly' } },
+  },
   // Composed by hand: eslint-config-next pulls in eslint-plugin-react, which does not support ESLint 10.
   {
     files: ['apps/web/**/*.{ts,tsx}'],
