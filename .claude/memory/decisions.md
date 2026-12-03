@@ -493,3 +493,27 @@ Known limitations that are accepted for now.
 **Alternatives considered:** A higher number for everything (the same two limits, only later); a second setting for reads.
 **Trade-offs accepted:** Reads spread over many addresses have no cap for each business, and dates and places left are read from the database every time. Sixty addresses at their full rate can still hold one business's forms at 429.
 **Revisit when:** the k6 run shows what reads cost, or one business's traffic slows the others.
+
+## [2026-12-04] Load-test rehearsal on a development computer (not the server)
+**Context:** The brief's targets, tried before a server is rented: 1,000 virtual users with think time, p95 under 300 ms for reads and 600 ms for booking writes, errors under 0.1%.
+**Measured:** `ops/k6/booking-1000.js`, `VUS=1000 RAMP=2m HOLD=5m`, k6 2.4.0, on a fresh stack with `ops/k6/rehearsal.yml` (all five services share two cores, the memory limits of `docker-compose.yml`) and `limits.env`, email off. A rehearsal on an Apple M5 under Docker Desktop, with k6 on the same computer outside those two cores.
+
+| | p95 | p99 | slowest |
+|---|---|---|---|
+| reads (pages and catalog) | 76 ms | 177 ms | 1.1 s |
+| writes (bookings and questions) | 16 ms | 148 ms | 161 ms |
+| dashboard | 23 ms | 50 ms | 63 ms |
+
+74,806 requests in 446 s (168 a second over the whole run, ramp included), none failed; 1,020 visitor bookings and 408 questions taken; of 50 after the last 20 places, 20 booked and none gave up on a busy date; no date oversold; no container restarted.
+
+| container | peak CPU (100% = one core) | peak memory / limit |
+|---|---|---|
+| web | 114% (87% or more in a quarter of samples) | 227 / 512 MiB |
+| api | 112% (at the start, signing in) | 224 / 320 MiB |
+| db | 13% | 90 / 1024 MiB |
+| caddy | 8% | 85 / 128 MiB |
+| redis | 3% | 16 / 384 MiB |
+
+All five together peaked at 166% of the 200% there were. Postgres held at most 15 client connections, the pool's maximum; Redis used at most 4.7 MiB. Sampled every few seconds, so short peaks may be higher.
+**What it does not show:** the server. Its two shared virtual cores are slower than these, and rendering pages already took most of the CPU used here, so the same load may well saturate it. Only the run against the real server counts.
+**Revisit when:** that run is made. If the web server's CPU is what gives, the entry about Next.js says what was planned: move the storefront only.
