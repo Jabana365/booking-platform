@@ -1,0 +1,86 @@
+import { book, expect, expectNoSidewaysScroll, newBusiness, signIn, test, unique } from './setup';
+
+test('a visitor books two places, and two fewer are left', async ({ page }) => {
+  const business = await newBusiness();
+  await page.goto(`/t/${business.slug}`);
+  await page.getByRole('link', { name: /Harbour walk/ }).click();
+
+  const morning = page.getByRole('link', { name: /10:00/ });
+  await expect(morning).toContainText('10 places left');
+  await morning.click();
+  await expect(page.getByText('2 people ·')).toBeVisible();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByLabel('Name (required)').fill('Vera Visitor');
+  await page.getByLabel('Email (required)').fill(`vera-${unique()}@example.com`);
+  await page.getByRole('button', { name: 'Request booking' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Booking request received' })).toBeVisible();
+  await expect(page.getByText(/^[0-9A-Z]{8}$/)).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await page.goto(business.tourPath);
+  await expect(page.getByRole('link', { name: /10:00/ })).toContainText('8 places left');
+  await expect(page.getByRole('link', { name: /14:00/ })).toContainText('10 places left');
+});
+
+test('a time that fills while the form is open leads back, with the details kept', async ({
+  page,
+  expectedRefusals,
+}) => {
+  expectedRefusals.push(/^409 \/api\/t\/[^/]+\/bookings$/);
+  const business = await newBusiness();
+  await page.goto(business.tourPath);
+  await page.getByRole('link', { name: /10:00/ }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByLabel('Name (required)').fill('Vera Visitor');
+  await page.getByLabel('Email (required)').fill(`vera-${unique()}@example.com`);
+
+  await book(business, 'Quick Party', 10);
+  await page.getByRole('button', { name: 'Request booking' }).click();
+
+  await expect(page.getByText('Those places have just been taken.')).toBeVisible();
+  await page.getByRole('link', { name: 'Choose another time' }).click();
+  await page.getByRole('link', { name: /14:00/ }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await expect(page.getByLabel('Name (required)')).toHaveValue('Vera Visitor');
+});
+
+test('a question reaches the business it was sent to and no other', async ({ page }) => {
+  const asked = await newBusiness();
+  const other = await newBusiness();
+  const email = `curious-${unique()}@example.com`;
+  await page.goto(asked.tourPath);
+  await page.getByRole('link', { name: 'Ask about this tour' }).click();
+  await expect(page.getByLabel('About (optional)')).toHaveValue('harbour-walk');
+  await page.getByLabel('Name (required)').fill('Curious Person');
+  await page.getByLabel('Email (required)').fill(email);
+  await page.getByLabel('Message (required)').fill('Is there shade on the way?');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByRole('heading', { name: 'Message sent' })).toBeVisible();
+
+  const inbox = (business: typeof asked) =>
+    business.api<{ inquiries: { email: string }[] }>('GET', '/api/tenant/inquiries');
+  expect((await inbox(asked)).inquiries.map((one) => one.email)).toEqual([email]);
+  expect((await inbox(other)).inquiries).toEqual([]);
+});
+
+test('markup and a very long word are shown as text, without sideways scrolling', async ({
+  page,
+}) => {
+  const name = '<img src=x onerror=alert(1)>';
+  const word = 'w'.repeat(300);
+  const business = await newBusiness({ name, description: `<script>alert(1)</script> ${word}` });
+  await book(business, '<b>Bold Guest</b>');
+
+  for (const path of [`/t/${business.slug}`, business.tourPath, `/t/${business.slug}/ask`]) {
+    await page.goto(path);
+    await expect(page.getByRole('banner').getByText(name)).toBeVisible();
+    await expect(page.locator('img[src="x"]')).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
+  }
+  await page.goto(business.tourPath);
+  await expect(page.getByText(word)).toBeVisible();
+
+  await signIn(page, business.owner);
+  await expect(page.getByRole('link', { name: /<b>Bold Guest<\/b>/ })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+});

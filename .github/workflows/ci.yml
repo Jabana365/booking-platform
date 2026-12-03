@@ -33,7 +33,7 @@ jobs:
 
   stack:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - name: Write a throwaway env file
@@ -59,5 +59,16 @@ jobs:
       - run: docker compose up -d --wait
       - run: curl --fail --silent --show-error --retry 5 --retry-all-errors http://localhost/api/ready
       - run: curl --fail --silent --show-error --output /dev/null http://localhost/
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "web..."
+      - run: pnpm --filter web exec playwright install --with-deps chromium
+      - name: Walk the journeys against the running stack
+        run: |
+          set -a && . ./.env && set +a
+          pnpm --filter web e2e
       - if: failure()
         run: docker compose logs
