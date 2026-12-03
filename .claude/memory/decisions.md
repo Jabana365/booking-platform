@@ -355,14 +355,14 @@ Known limitations that are accepted for now.
 
 ## [2026-12-03] A business's calendar is reckoned in the API
 **Context:** Departures by day, weekly series and monthly availability all turn local dates into instants, and the web app must show the same days.
-**Choice:** All of it is in `apps/api/src/modules/slots/zone.ts`, on `Temporal`. Of a local time the clocks skip, the instant after the gap is meant; of one that happens twice, the first. A weekly series keeps its local time across a clock change. The browser does no date arithmetic across zones: a single date is added as a series of one day.
+**Choice:** All of it is in `apps/api/src/modules/slots/zone.ts`, on `Temporal`. A local time the clocks skip moves forward by the length of the gap; of one that happens twice, the first is meant. A weekly series keeps its local time across a clock change, and writes one audit row (`slot.series_created`), not one per date. Availability gives instants only, so the browser works out which of the business's days each falls on; it never turns a local time into an instant, and a single date is added as a series of one day.
 **Alternatives considered:** Converting in the browser (two places to get right, and older browsers lack `Temporal`); `AT TIME ZONE` in SQL (raw queries, and another copy of the time zone data).
 **Trade-offs accepted:** A series sent again after the business's zone changes would add dates at the new instants.
 **Revisit when:** businesses can change their zone, or dates recur other than weekly.
 
 ## [2026-12-03] Booking search is a POST that scans the business's bookings
 **Context:** A business looks a customer up by reference, name or email.
-**Choice:** `POST /api/tenant/bookings/search`, so that names and emails never reach a logged address. Reference by prefix, name and email by substring, with `\`, `%` and `_` escaped. One audit row per weekly series (`slot.series_created`), not per date. Measured on one business with 160,000 bookings (test database, median of 7, rolled back afterwards): a search with many matches 2 ms and with none 25 ms (parallel scan); a week's departures 2 ms plus 13 ms for the parties of 50 of them (`(tenantId, startsAt)`, `(tenantId, slotId)`); pending count 3 ms (`(tenantId, status, createdAt)`); count of bookings to complete 16 ms (sequential scan and join).
+**Choice:** `POST /api/tenant/bookings/search`, so that names and emails never reach a logged address. Reference by prefix, name and email by substring, with `\`, `%` and `_` escaped. Measured on one business with 160,000 bookings (test database, median of 7, rolled back afterwards): a search with many matches 2 ms and with none 25 ms (parallel scan); a week's departures 2 ms plus 13 ms for the parties of 50 of them (`(tenantId, startsAt)`, `(tenantId, slotId)`); pending count 3 ms (`(tenantId, status, createdAt)`); count of bookings to complete 16 ms (sequential scan and join).
 **Alternatives considered:** A trigram index (an extension and a migration for 25 ms).
 **Trade-offs accepted:** Search and the to-complete count grow with the business's history.
 **Revisit when:** a business has several times that many bookings, or either shows in the k6 run: `pg_trgm` for search, and a partial index for the count.
@@ -383,7 +383,7 @@ Known limitations that are accepted for now.
 
 ## [2026-12-03] The browser never turns a local time into an instant
 **Context:** A business's dates are reckoned in the API (see "A business's calendar is reckoned in the API").
-**Choice:** The web app formats instants into the business's zone with `Intl` and groups them by the date that gives. What a person types as a date and time goes to the API as typed: one date is a series from that day to that day. This narrows the sentence above that the browser does no date arithmetic across zones.
+**Choice:** The web app formats instants into the business's zone with `Intl` and groups them by the date that gives. What a person types as a date and time goes to the API as typed: one date is a series from that day to that day.
 **Alternatives considered:** `POST …/slots` with an instant (the browser would have to resolve the business's zone, clock changes included).
 **Trade-offs accepted:** A refused single date can only be reported as already there or passed.
 **Revisit when:** dates get anything a series cannot express.
@@ -392,7 +392,7 @@ Known limitations that are accepted for now.
 **Context:** Facts about the web app that rate limiting, caching and sizing depend on.
 **Choice:**
 - Public pages are read by the web container, so the API sees one address for all of them. Per-IP limits on public reads must allow for that, or the visitor's address must be passed on and trusted only from that container.
-- Once booking takes an idempotency key, the booking form must send one. Today, after a request whose outcome is unknown, it offers no second send for that time and asks the visitor to contact the business.
+- Once booking takes an idempotency key, the booking form must send one. Today, after a request whose outcome is unknown, it offers no second send for that time and asks the visitor to contact the business. It remembers this for one time, and only while the visitor stays on that tour: leaving or reloading clears it, along with the typed details.
 - The end-to-end specs create several businesses and sign in many times from one address; limits must leave the CI stack job able to run them.
 - After 14 end-to-end journeys on the local stack (2026-12-03), memory was: web 94 of 512 MiB, API 278 of 320 MiB (almost all anonymous memory, no restart or OOM kill), Caddy 115 of 128 MiB. Measure the API and Caddy under the k6 run before deploying.
 **Alternatives considered:** none yet.
