@@ -283,7 +283,7 @@ Known limitations that are accepted for now. "By reading" means found in review 
 - The CSRF secret is not rotated at login or logout.
 - Request logs carry no user or tenant id.
 - Names made only of invisible characters pass.
-- CI has not run on this work. Argon2 in the runtime image has been exercised on linux/arm64 only.
+- CI first ran on this work on 2026-12-02 and passed both jobs, so Argon2 in the runtime image has now been exercised on linux/amd64 as well as arm64.
 
 ## [2026-12-02] Requirements for the web plan
 **Context:** Behaviour of the auth API that its browser client has to allow for.
@@ -315,12 +315,19 @@ Known limitations that are accepted for now. "By reading" means found in review 
 **Trade-offs accepted:** Changing a time zone or currency needs a database change for now.
 **Revisit when:** a business asks.
 
-## [2026-12-02] Slot writes retry at most eight times
-**Context:** The optimistic version guard loses races on a popular slot.
-**Choice:** `retryOnLostRace` (`modules/slots/race.ts`) runs a whole transaction up to 8 times with a short random pause, then answers 409 "This slot is busy, please try again". Creating a booking, changing a booking's status and changing or deleting a slot use it. Tests send 20 requests for 5 places and 10 parties of 3 for 7.
-**Alternatives considered:** A conditional increment without a version (project rule asks for the version guard); `SELECT ... FOR UPDATE` (raw SQL).
-**Trade-offs accepted:** Under a heavy rush on a large slot a visitor can be told it is busy while places remain.
-**Revisit when:** the k6 run in plan 5 shows busy answers.
+## [2026-12-02] The writers of a slot take turns, then pass a version guard
+**Context:** With only the version guard and eight attempts, a rush on one slot was refused as "busy" with places unsold (22 of 60 places in the review that found it).
+**Choice:** `inTurn` (`modules/slots/race.ts`) lines up booking, cancelling, resizing and deleting per slot inside the API process, so they no longer race each other. Each still writes through the version guard with `retryOnLostRace` (8 attempts, then 409 "This slot is busy, please try again"), which covers writers outside the queue. Tests send up to 90 requests for 60 places.
+**Alternatives considered:** Guarding the increment on `booked <= capacity - party` instead of the version (departs from the project's booking-write rule); more attempts (only moves the limit); `SELECT ... FOR UPDATE` (raw SQL).
+**Trade-offs accepted:** The queue lives in one process and has no length limit; a long rush waits instead of being refused.
+**Revisit when:** a second API instance runs (the instances race each other again), or the k6 run in plan 5 shows long waits.
+
+## [2026-12-02] A database with no free connection answers 503
+**Context:** A starved pool or an overrunning transaction surfaced as 500.
+**Choice:** `plugins/errors.ts` answers 503 "The service is busy, please try again" for Prisma `P2028` and for the pool's connect timeout, and logs the error. Nothing was committed in either case.
+**Alternatives considered:** Longer Prisma transaction limits (hides the pressure).
+**Trade-offs accepted:** A `P2028` caused by a coding mistake also reads as busy; the log still shows it. The pool error is recognised by its message.
+**Revisit when:** the adapter or Prisma version changes (the overload test fails if the shapes do).
 
 ## [2026-12-02] Booking lifecycle
 **Context:** Places are taken when a visitor books.
