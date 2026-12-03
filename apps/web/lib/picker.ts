@@ -5,6 +5,8 @@ export interface Choice {
   date: string | null;
   slot: PublicSlotDto | null;
   party: number;
+  // The chosen time has fewer places than the party that was wished for.
+  lowered: boolean;
 }
 
 // The largest party the API takes.
@@ -27,7 +29,12 @@ export function choose(
     (slot) => slot.id === wish.slot && open(slot),
   );
   const asked = /^\d+$/.test(wish.party ?? '') ? Number(wish.party) : 2;
-  return { date, slot: slot ?? null, party: Math.min(Math.max(asked, 1), partyMax(slot ?? null)) };
+  return {
+    date,
+    slot: slot ?? null,
+    party: Math.min(Math.max(asked, 1), partyMax(slot ?? null)),
+    lowered: slot !== undefined && asked > slot.remaining,
+  };
 }
 
 export function withQuery(path: string, values: Record<string, string | number | undefined>) {

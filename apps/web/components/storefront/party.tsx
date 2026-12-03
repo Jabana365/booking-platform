@@ -17,14 +17,22 @@ function Step({ label, sign, href }: { label: string; sign: string; href: string
 export function Party({
   party,
   max,
+  onlyLeft,
   href,
 }: {
   party: number;
   max: number;
+  // Said when the chosen time could not take the party wished for: how many it can.
+  onlyLeft: number | null;
   href: (party: number) => string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-line-soft pt-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-3">
+      {onlyLeft !== null && (
+        <p role="status" className="w-full text-sm font-semibold">
+          {onlyLeft === 1 ? 'Only 1 place is' : `Only ${onlyLeft} places are`} left at this time.
+        </p>
+      )}
       <span className="font-semibold">People</span>
       <div className="flex items-center gap-2.5">
         <Step label="One person fewer" sign="−" href={party > 1 ? href(party - 1) : null} />

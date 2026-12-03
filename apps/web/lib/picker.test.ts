@@ -19,7 +19,7 @@ const of = (params: Parameters<typeof choose>[2]) => choose(march, 'UTC', params
 
 describe('choose', () => {
   it('opens on the first day with places, with no time chosen yet', () => {
-    expect(of({})).toEqual({ date: '2030-03-07', slot: null, party: 2 });
+    expect(of({})).toEqual({ date: '2030-03-07', slot: null, party: 2, lowered: false });
   });
 
   it('keeps a day that was asked for, even a full one', () => {
@@ -61,6 +61,23 @@ describe('choose', () => {
     ['', 2],
   ])('reads a party of %j beside a time with 3 places as %i', (party, expected) => {
     expect(of({ slot: 'three', ...(party === undefined ? {} : { party }) }).party).toBe(expected);
+  });
+
+  it.each([
+    ['3 places', 'three', '5', true, 3],
+    ['3 places', 'three', '2', false, 2],
+    ['3 places', 'three', '3', false, 3],
+    ['1 place', 'one', undefined, true, 1],
+    ['no time chosen', 'gone', '500', false, 100],
+    ['250 places', 'many', '150', false, 100],
+  ])('says whether %s lowered the party: %s, wished %j', (_case, id, party, lowered, shown) => {
+    const one = slot('one', '2030-03-07T11:00:00.000Z', 1);
+    const date = id === 'many' ? '2030-03-09' : '2030-03-07';
+    const wish = { date, slot: id, ...(party === undefined ? {} : { party }) };
+
+    const choice = choose({ ...march, slots: [three, one, many] }, 'UTC', wish);
+
+    expect(choice).toMatchObject({ lowered, party: shown });
   });
 
   it('never allows a party over 100, or over the places left', () => {

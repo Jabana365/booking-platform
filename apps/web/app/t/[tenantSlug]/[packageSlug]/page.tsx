@@ -39,7 +39,7 @@ export default async function TourPage({ params, searchParams }: Props) {
   const zone = business.timezone;
   const days = byDay(availability.slots, zone);
   const wished = { date: one('date'), slot: one('slot'), party: one('party') };
-  const { date, slot, party } = choose(availability, zone, wished);
+  const { date, slot, party, lowered } = choose(availability, zone, wished);
   const home = `/t/${business.slug}`;
   const path = `${home}/${tour.slug}`;
   // The party travels as asked for, so that a time with few places does not shrink it for good.
@@ -113,6 +113,7 @@ export default async function TourPage({ params, searchParams }: Props) {
                   <Party
                     party={party}
                     max={partyMax(slot)}
+                    onlyLeft={slot && lowered ? slot.remaining : null}
                     href={(next) => here({ date, slot: slot?.id, party: next })}
                   />
                 </>
