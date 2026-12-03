@@ -41,6 +41,8 @@ const page = {
 
 export const listBookingsQuerySchema = z.strictObject({
   status: bookingStatusSchema.optional(),
+  // Only bookings whose slot has started, which are the ones that can be completed.
+  started: z.literal('true').optional(),
   ...page,
 });
 
