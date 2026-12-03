@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { Calendar } from '@/components/storefront/calendar';
 import { Party } from '@/components/storefront/party';
 import { SummaryBar } from '@/components/storefront/summary-bar';

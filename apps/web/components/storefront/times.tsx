@@ -1,5 +1,5 @@
 import type { PublicSlotDto } from '@booking/shared';
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { timeLabel } from '@/lib/format';
 import { cn } from '@/lib/utils';
 

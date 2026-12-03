@@ -1,7 +1,7 @@
 'use client';
 
 import type { BookingConfirmationDto } from '@booking/shared';
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { useSyncExternalStore } from 'react';
 import { Loading } from '@/components/loading';
 import { Message } from '@/components/message';

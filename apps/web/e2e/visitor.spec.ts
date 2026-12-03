@@ -22,6 +22,21 @@ test('a visitor books two places, and two fewer are left', async ({ page }) => {
   await expect(page.getByRole('link', { name: /14:00/ })).toContainText('10 places left');
 });
 
+// Reading ahead costs the API two requests a link, and a month of days is thirty links: enough to
+// spend a visitor's whole allowance on a few looks.
+test('looking at a business reads no other page ahead', async ({ page }) => {
+  const business = await newBusiness();
+  const ahead: string[] = [];
+  page.on('request', (request) => {
+    if (request.headers()['next-router-prefetch']) ahead.push(new URL(request.url()).pathname);
+  });
+  for (const path of [`/t/${business.slug}`, business.tourPath]) {
+    await page.goto(path);
+    await page.waitForLoadState('networkidle');
+  }
+  expect(ahead).toEqual([]);
+});
+
 test('a time that fills while the form is open leads back, with the details kept', async ({
   page,
   expectedRefusals,

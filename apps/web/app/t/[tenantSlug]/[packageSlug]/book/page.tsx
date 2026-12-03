@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { redirect } from 'next/navigation';
 import { BookingForm } from '@/components/storefront/booking-form';
 import { buttonVariants } from '@/components/ui/button';

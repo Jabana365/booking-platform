@@ -1,7 +1,7 @@
 'use client';
 
 import { createBookingSchema, type BookingConfirmationDto } from '@booking/shared';
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { useRouter } from 'next/navigation';
 import { useState, type SubmitEvent } from 'react';
 import { Field, useFocusOnError } from '@/components/field';

@@ -1,7 +1,7 @@
 'use client';
 
 import { createInquirySchema } from '@booking/shared';
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { useState, type SubmitEvent } from 'react';
 import { Field, useFocusOnError } from '@/components/field';
 import { Message } from '@/components/message';

@@ -50,6 +50,10 @@ jobs:
           COOKIE_SECRET=ci-throwaway-cookie-value-not-used-anywhere
           SUPERADMIN_EMAIL=ci-admin@example.com
           SUPERADMIN_BOOTSTRAP_PASSWORD=ci-throwaway-bootstrap-value-not-used-anywhere
+          # The journeys sign in and book far faster than a person, all from one address.
+          RATE_LIMIT_IP_PER_MIN=10000
+          RATE_LIMIT_AUTH_PER_MIN=1000
+          RATE_LIMIT_BOOKING_PER_MIN=1000
           EOF
       - run: docker compose --profile tools build
       - run: docker compose run --rm migrate

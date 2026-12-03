@@ -24,7 +24,7 @@ services:
       - caddy_config:/config
     networks:
       edge:
-        # Fixed, because it is the only address the API trusts for X-Forwarded-For.
+        # Fixed, because the API trusts X-Forwarded-For from named addresses only.
         ipv4_address: 172.28.0.10
     depends_on:
       web:
@@ -43,7 +43,10 @@ services:
     environment:
       API_INTERNAL_URL: http://api:4000
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN in .env}
-    networks: [edge]
+    networks:
+      edge:
+        # Fixed too: the API believes it about the visitor whose page it is reading for.
+        ipv4_address: 172.28.0.11
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 10s
@@ -64,7 +67,7 @@ services:
     environment:
       NODE_ENV: production
       API_PORT: "4000"
-      TRUST_PROXY: 172.28.0.10/32
+      TRUST_PROXY: 172.28.0.10/32,172.28.0.11/32
       LOG_LEVEL: ${LOG_LEVEL:-}
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
       DB_POOL_MAX: ${DB_POOL_MAX:-}

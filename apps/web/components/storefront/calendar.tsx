@@ -1,5 +1,5 @@
 import type { PublicSlotDto } from '@booking/shared';
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { buttonVariants } from '@/components/ui/button';
 import { addMonths, monthGrid } from '@/lib/calendar';
 import { dateLabel } from '@/lib/format';

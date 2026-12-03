@@ -1,5 +1,5 @@
 import { headers } from 'next/headers';
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { buttonVariants } from '@/components/ui/button';
 import { brandStyle } from '@/lib/brand';
 import { getBusiness } from '@/lib/storefront';

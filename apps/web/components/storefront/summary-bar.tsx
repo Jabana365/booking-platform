@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { Button, buttonVariants } from '@/components/ui/button';
 
 // Stays at the bottom of the window while the calendar and times scroll.

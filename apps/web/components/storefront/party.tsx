@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { buttonVariants } from '@/components/ui/button';
 
 function Step({ label, sign, href }: { label: string; sign: string; href: string | null }) {

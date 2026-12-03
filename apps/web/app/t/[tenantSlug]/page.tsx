@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/storefront/link';
 import { buttonVariants } from '@/components/ui/button';
 import { card } from '@/components/ui/card';
 import { durationLabel, money } from '@/lib/format';
