@@ -99,6 +99,8 @@ const schema = z.object({
   RATE_LIMIT_TENANT_PER_MIN: perMinute(600),
   RATE_LIMIT_AUTH_PER_MIN: perMinute(10),
   RATE_LIMIT_BOOKING_PER_MIN: perMinute(10),
+  // 0 turns the cache off.
+  CATALOG_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).max(3600).default(300),
 });
 
 // Everything the API reads, so that a test can hold the Compose file to it.

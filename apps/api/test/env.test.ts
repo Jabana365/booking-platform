@@ -23,6 +23,7 @@ describe('loadEnv', () => {
       ACCESS_TOKEN_TTL: 900,
       REFRESH_TOKEN_TTL_DAYS: 14,
       REFRESH_REUSE_GRACE_SECONDS: 10,
+      CATALOG_CACHE_TTL_SECONDS: 300,
     });
   });
 
@@ -176,6 +177,8 @@ describe('loadEnv', () => {
     ['REFRESH_TOKEN_TTL_DAYS', 90],
     ['REFRESH_REUSE_GRACE_SECONDS', 0],
     ['REFRESH_REUSE_GRACE_SECONDS', 60],
+    ['CATALOG_CACHE_TTL_SECONDS', 0],
+    ['CATALOG_CACHE_TTL_SECONDS', 3600],
   ] as const)('accepts %s=%i', (name, value) => {
     expect(loadEnv({ ...base, [name]: String(value) })[name]).toBe(value);
   });
@@ -187,6 +190,9 @@ describe('loadEnv', () => {
     ['REFRESH_REUSE_GRACE_SECONDS', '-1'],
     ['REFRESH_REUSE_GRACE_SECONDS', '61'],
     ['REFRESH_REUSE_GRACE_SECONDS', 'abc'],
+    ['CATALOG_CACHE_TTL_SECONDS', '-1'],
+    ['CATALOG_CACHE_TTL_SECONDS', '3601'],
+    ['CATALOG_CACHE_TTL_SECONDS', '1.5'],
   ])('rejects %s=%s', (name, value) => {
     expect(() => loadEnv({ ...base, [name]: value })).toThrow(new RegExp(name));
   });
