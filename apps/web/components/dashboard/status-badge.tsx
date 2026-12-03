@@ -1,4 +1,4 @@
-import type { BookingStatus } from '@booking/shared';
+import type { BookingStatus, InquiryStatus } from '@booking/shared';
 import { cn } from '@/lib/utils';
 
 export const bookingStatus: Record<BookingStatus, { label: string; classes: string }> = {
@@ -23,3 +23,9 @@ export function StatusBadge({ label, classes }: { label: string; classes: string
     </span>
   );
 }
+
+export const inquiryStatus: Record<InquiryStatus, { label: string; classes: string }> = {
+  NEW: { label: 'New', classes: bookingStatus.PENDING.classes },
+  IN_PROGRESS: { label: 'In progress', classes: bookingStatus.CONFIRMED.classes },
+  CLOSED: { label: 'Closed', classes: bookingStatus.COMPLETED.classes },
+};
