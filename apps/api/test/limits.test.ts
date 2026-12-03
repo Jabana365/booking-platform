@@ -101,6 +101,43 @@ describe('the limit on one address', () => {
   });
 });
 
+describe('an IPv6 caller', () => {
+  const hextet = () => randomInt(1, 0xffff).toString(16);
+  const refusedAfterTwo = async (first: string, second: string, third: string) => {
+    const app = await startApp({ RATE_LIMIT_IP_PER_MIN: '2' });
+    const ask = (ip: string) => from(app, ip).get('/api/auth/me');
+    expect((await ask(first)).statusCode).toBe(401);
+    expect((await ask(second)).statusCode).toBe(401);
+    return (await ask(third)).statusCode === 429;
+  };
+
+  // One subscriber holds at least this much, so its addresses share a count.
+  it('is counted by its network of 64 bits, however the address is written', async () => {
+    const net = `2001:db8:${hextet()}:${hextet()}`;
+    const [a, b, c, d] = net.split(':').map((part) => part.padStart(4, '0'));
+
+    const refused = await refusedAfterTwo(
+      `${net}::a`,
+      `${net}:ffff:ffff:ffff:ffff`,
+      `${a}:${b}:${c}:${d}:0000:0000:0000:000D`.toUpperCase(),
+    );
+
+    expect(refused).toBe(true);
+  });
+
+  it('shares nothing with the network next door', async () => {
+    const site = `2001:db8:${hextet()}`;
+
+    expect(await refusedAfterTwo(`${site}:1::a`, `${site}:1::b`, `${site}:2::a`)).toBe(false);
+  });
+
+  it('that is an IPv4 address written the IPv6 way is counted by itself', async () => {
+    const [one, two, three] = [address(), address(), address()].map((ip) => `::ffff:${ip}`);
+
+    expect(await refusedAfterTwo(one ?? '', two ?? '', three ?? '')).toBe(false);
+  });
+});
+
 describe('the limit on signing in', () => {
   it('stops guessing from an address, the right password included', async () => {
     const app = await startApp({ RATE_LIMIT_AUTH_PER_MIN: '2' });

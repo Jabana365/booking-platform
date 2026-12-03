@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { isIPv6 } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
@@ -14,6 +15,19 @@ declare module 'fastify' {
   interface FastifyInstance {
     rateLimits: { account: Count; business: Count };
   }
+}
+
+// An IPv6 network is handed out 64 bits at a time, so one holder has addresses without end: they
+// are counted together. An IPv4 address written the IPv6 way is counted by itself.
+function countedAs(ip: string): string {
+  if (!isIPv6(ip)) return ip;
+  // The URL parser writes every IPv6 address one way, leaving only "::" to fill in.
+  const written = new URL(`http://[${ip.replace(/%.*/, '')}]`).hostname.slice(1, -1);
+  const [head = [], tail = []] = written.split('::').map((part) => part.split(':').filter(Boolean));
+  const zeros = Array<string>(8 - head.length - tail.length).fill('0');
+  const groups = [...head, ...zeros, ...tail];
+  const mapped = groups.slice(0, 6).join(':') === '0:0:0:0:0:ffff';
+  return mapped ? groups.join(':') : `${groups.slice(0, 4).join(':')}::/64`;
 }
 
 // Counting starts with the first request, not whenever Redis happens to have connected. An
@@ -61,7 +75,7 @@ export async function registerLimits(app: FastifyInstance, env: Env, redis: Redi
     const { url, config } = request.routeOptions;
     // The container's own health checks must never be refused.
     if (url === '/api/health' || url === '/api/ready') return;
-    const { ip } = request;
+    const ip = countedAs(request.ip);
     await count(request, reply, `ip:${ip}`, env.RATE_LIMIT_IP_PER_MIN);
     if (config.limit === 'public-write') {
       await count(request, reply, `write:${ip}`, env.RATE_LIMIT_BOOKING_PER_MIN);
