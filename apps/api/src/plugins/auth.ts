@@ -1,6 +1,6 @@
 import jwt from '@fastify/jwt';
 import type { Role } from '@booking/shared';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Env } from '../config/env.js';
 import { authenticationRequired, type AuthService } from '../modules/auth/service.js';
 import { cookieName } from './security.js';
@@ -102,8 +102,17 @@ export function publicScope(tenantId: string | null | undefined): TenantScope {
   return { tenantId };
 }
 
-export const memberOnly = [requireAuth, requireRole('TENANT_OWNER', 'TENANT_STAFF')];
-export const ownerOnly = [requireAuth, requireRole('TENANT_OWNER')];
+// Both counts need to know who is asking, so they run after requireAuth.
+export async function countAccount(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await request.server.rateLimits.account(request, reply, principalOf(request).userId);
+}
+
+async function countBusiness(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await request.server.rateLimits.business(request, reply, tenantContext(request).tenantId);
+}
+
+export const memberOnly = [requireAuth, requireRole('TENANT_OWNER', 'TENANT_STAFF'), countBusiness];
+export const ownerOnly = [requireAuth, requireRole('TENANT_OWNER'), countBusiness];
 
 export function tenantContext(request: FastifyRequest): TenantContext {
   const { tenantId, userId } = principalOf(request);

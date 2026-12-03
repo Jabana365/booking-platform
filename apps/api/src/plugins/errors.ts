@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Prisma } from '../generated/prisma/client.js';
+import { LimiterUnavailable } from './limiter.js';
 
 const clientErrorCodes: Record<number, string> = {
   401: 'UNAUTHORIZED',
@@ -14,10 +15,11 @@ const clientErrorCodes: Record<number, string> = {
   429: 'RATE_LIMITED',
 };
 
-// No connection came free in time, or a transaction outlived its limit and was rolled back: the
-// caller may try again. The pool's own error carries no code.
+// No connection came free in time, a transaction outlived its limit and was rolled back, or a limit
+// that must hold could not be counted: the caller may try again. The pool's own error carries no code.
 function isOverload(error: Error): boolean {
   return (
+    error instanceof LimiterUnavailable ||
     (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028') ||
     error.message === 'timeout exceeded when trying to connect'
   );
@@ -44,7 +46,7 @@ export function registerErrorHandlers(app: FastifyInstance): void {
 
   app.setErrorHandler<FastifyError>((error, request, reply) => {
     if (isOverload(error)) {
-      request.log.error({ err: error }, 'database busy');
+      request.log.error({ err: error }, 'service busy');
       return reply
         .code(503)
         .send({ error: { code: 'UNAVAILABLE', message: 'The service is busy, please try again' } });

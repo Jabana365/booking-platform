@@ -37,7 +37,7 @@ export async function buildApp({
   redis.on('error', (error) => app.log.warn({ err: error }, 'redis connection error'));
   registerErrorHandlers(app);
   registerValidation(app);
-  await registerSecurity(app, env);
+  await registerSecurity(app, env, redis);
   const authService = await createAuthService(env, prisma);
   await registerAuth(app, env, authService);
   // Caddy forwards /api/* unchanged, so the routes carry the prefix themselves.

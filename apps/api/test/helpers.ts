@@ -19,6 +19,11 @@ export function testEnv(overrides: Record<string, string> = {}): Env {
     APP_ORIGIN: 'http://localhost',
     JWT_ACCESS_SECRET: 'j'.repeat(32),
     COOKIE_SECRET: 'c'.repeat(32),
+    // Every test shares one Redis and, unless it says otherwise, one address.
+    RATE_LIMIT_IP_PER_MIN: '1000000',
+    RATE_LIMIT_TENANT_PER_MIN: '1000000',
+    RATE_LIMIT_AUTH_PER_MIN: '1000000',
+    RATE_LIMIT_BOOKING_PER_MIN: '1000000',
     ...overrides,
   });
 }
@@ -38,11 +43,15 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
 }
 
 // Behaves like a browser on the app's own origin: keeps cookies and sends what writes require.
-export function client(app: FastifyInstance, origin = testEnv().APP_ORIGIN) {
+export function client(app: FastifyInstance, origin = testEnv().APP_ORIGIN, address?: string) {
   const cookies = new Map<string, string>();
 
   async function request(options: InjectOptions) {
-    const response = await app.inject({ ...options, cookies: Object.fromEntries(cookies) });
+    const response = await app.inject({
+      ...options,
+      cookies: Object.fromEntries(cookies),
+      ...(address !== undefined && { remoteAddress: address }),
+    });
     for (const { name, value } of response.cookies) {
       if (value === '') cookies.delete(name);
       else cookies.set(name, value);

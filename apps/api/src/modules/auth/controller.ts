@@ -2,7 +2,7 @@ import { changePasswordSchema, loginSchema, noBodySchema } from '@booking/shared
 import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
 import type { Env } from '../../config/env.js';
-import { principalOf, requireAuth, sessionClaim } from '../../plugins/auth.js';
+import { countAccount, principalOf, requireAuth, sessionClaim } from '../../plugins/auth.js';
 import { cookieName } from '../../plugins/security.js';
 import { clearSessionCookies, setSessionCookies } from './cookies.js';
 import { authenticationRequired, type AuthService } from './service.js';
@@ -13,7 +13,7 @@ export function authRoutes(
 ): void {
   app.post<{ Body: z.infer<typeof loginSchema> }>(
     '/login',
-    { schema: { body: loginSchema } },
+    { config: { limit: 'credentials' }, schema: { body: loginSchema } },
     async (request, reply) => {
       const { user, cookies } = await authService.login(request.body);
       setSessionCookies(reply, env, cookies);
@@ -22,7 +22,8 @@ export function authRoutes(
   );
 
   // Not guarded: this is how an expired access token gets replaced.
-  app.post('/refresh', { schema: { body: noBodySchema } }, async (request, reply) => {
+  const refresh = { config: { limit: 'session' as const }, schema: { body: noBodySchema } };
+  app.post('/refresh', refresh, async (request, reply) => {
     const session = await authService.refresh(request.cookies[cookieName(env, 'refresh')]);
     if (!session) {
       clearSessionCookies(reply, env);
@@ -34,7 +35,11 @@ export function authRoutes(
 
   app.post<{ Body: z.infer<typeof changePasswordSchema> }>(
     '/password',
-    { onRequest: requireAuth, schema: { body: changePasswordSchema } },
+    {
+      config: { limit: 'credentials' },
+      onRequest: [requireAuth, countAccount],
+      schema: { body: changePasswordSchema },
+    },
     async (request, reply) => {
       const { user, cookies } = await authService.changePassword(principalOf(request), request.body);
       setSessionCookies(reply, env, cookies);

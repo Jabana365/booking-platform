@@ -55,6 +55,7 @@ export function storefrontRoutes(app: FastifyInstance, { prisma }: { prisma: Pri
   app.post<{ Params: TenantParams; Body: z.infer<typeof createBookingSchema> }>(
     '/t/:tenantSlug/bookings',
     {
+      config: { limit: 'public-write' },
       schema: {
         params: tenantSlugParamsSchema,
         body: createBookingSchema,
@@ -71,6 +72,7 @@ export function storefrontRoutes(app: FastifyInstance, { prisma }: { prisma: Pri
   app.post<{ Params: TenantParams; Body: z.infer<typeof createInquirySchema> }>(
     '/t/:tenantSlug/inquiries',
     {
+      config: { limit: 'public-write' },
       schema: {
         params: tenantSlugParamsSchema,
         body: createInquirySchema,

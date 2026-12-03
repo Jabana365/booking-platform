@@ -31,7 +31,7 @@ export function staffRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaCl
 
   app.post<{ Body: z.infer<typeof createStaffSchema> }>(
     '/tenant/staff',
-    { onRequest: ownerOnly, schema: { body: createStaffSchema } },
+    { config: { limit: 'session' }, onRequest: ownerOnly, schema: { body: createStaffSchema } },
     async (request, reply) => {
       const staff = await serviceFor(request).create(request.body);
       return reply.code(201).send({ staff });

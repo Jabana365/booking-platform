@@ -63,6 +63,9 @@ const accessTokenTtl = z
   .refine((seconds) => seconds >= 60 && seconds <= 3600, 'must be between 60s and 60m')
   .default(900);
 
+const perMinute = (fallback: number) =>
+  z.coerce.number().int().min(1).max(1_000_000).default(fallback);
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -92,7 +95,14 @@ const schema = z.object({
   ACCESS_TOKEN_TTL: accessTokenTtl,
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
   REFRESH_REUSE_GRACE_SECONDS: z.coerce.number().int().min(0).max(60).default(10),
+  RATE_LIMIT_IP_PER_MIN: perMinute(300),
+  RATE_LIMIT_TENANT_PER_MIN: perMinute(600),
+  RATE_LIMIT_AUTH_PER_MIN: perMinute(10),
+  RATE_LIMIT_BOOKING_PER_MIN: perMinute(10),
 });
+
+// Everything the API reads, so that a test can hold the Compose file to it.
+export const envNames = Object.keys(schema.shape);
 
 const seedSchema = z.object({
   DATABASE_URL: databaseUrl,

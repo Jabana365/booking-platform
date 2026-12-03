@@ -3,7 +3,9 @@ import cors from '@fastify/cors';
 import csrf from '@fastify/csrf-protection';
 import helmet from '@fastify/helmet';
 import type { FastifyInstance } from 'fastify';
+import type { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
+import { registerLimits } from './limits.js';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -22,7 +24,11 @@ export function cookieName(env: Env, kind: 'access' | 'csrf' | 'refresh'): strin
 }
 
 // Must run on the root instance before any route, so that nothing escapes these hooks.
-export async function registerSecurity(app: FastifyInstance, env: Env): Promise<void> {
+export async function registerSecurity(
+  app: FastifyInstance,
+  env: Env,
+  redis: Redis,
+): Promise<void> {
   const allowedOrigins = [env.APP_ORIGIN, ...env.CORS_ORIGINS];
 
   // Responses carry session data, so nothing along the way may keep a copy.
@@ -45,6 +51,7 @@ export async function registerSecurity(app: FastifyInstance, env: Env): Promise<
     strictPreflight: false,
   });
   await app.register(cookie, { secret: env.COOKIE_SECRET });
+  await registerLimits(app, env, redis);
   await app.register(csrf, {
     cookieKey: cookieName(env, 'csrf'),
     cookieOpts: { path: '/', httpOnly: true, secure: true, sameSite: 'strict', signed: true },
