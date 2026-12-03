@@ -44,10 +44,14 @@ function refusal(status: number, answer: unknown): ApiError {
   );
 }
 
-async function send(method: Method, path: string, body?: unknown, csrf?: string): Promise<unknown> {
-  const headers: Record<string, string> = {};
+async function send(
+  method: Method,
+  path: string,
+  body?: unknown,
+  extra?: Record<string, string>,
+): Promise<unknown> {
+  const headers: Record<string, string> = { ...extra };
   if (body !== undefined) headers['content-type'] = 'application/json';
-  if (csrf !== undefined) headers['x-csrf-token'] = csrf;
   let response: Response;
   let text: string;
   try {
@@ -82,9 +86,15 @@ function csrfToken(): Promise<string> {
 const staleToken = (error: unknown) =>
   error instanceof ApiError && error.status === 403 && error.message === 'Invalid csrf token';
 
-export async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
-  if (method === 'GET') return (await send(method, path)) as T;
-  const write = async () => (await send(method, path, body, await csrfToken())) as T;
+export async function api<T>(
+  method: Method,
+  path: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+): Promise<T> {
+  if (method === 'GET') return (await send(method, path, undefined, headers)) as T;
+  const write = async () =>
+    (await send(method, path, body, { ...headers, 'x-csrf-token': await csrfToken() })) as T;
   try {
     return await write();
   } catch (error) {

@@ -13,6 +13,7 @@ describe('what to say when a booking request fails', () => {
     [api(429), 'retry', /Wait a minute/],
     [api(400, 'body.notes: too long'), 'retry', /Check your details/],
     [new Unreachable(false), 'retry', /Check your connection/],
+    [api(422, 'This request was already sent with different details'), 'ask', /other details/],
   ])('%s: %s', (error, next, message) => {
     const problem = requestProblem(error, 'booking');
 
@@ -22,17 +23,15 @@ describe('what to say when a booking request fails', () => {
 
   const unknown = [new Unreachable(true), api(500), api(502), api(504), new TypeError('ours')];
 
-  it.each(unknown)(
-    'never invites a blind second try after %s',
-    (error) => {
-      expect(requestProblem(error, 'booking')).toEqual({
-        next: 'ask',
-        message:
-          'We could not tell whether your request arrived. ' +
-          'Ask the business before sending it again.',
-      });
-    },
-  );
+  // Safe because the request carries a key: a first send that did arrive is only answered again.
+  it.each(unknown)('invites another send when the outcome of %s is unknown', (error) => {
+    expect(requestProblem(error, 'booking')).toEqual({
+      next: 'retry',
+      message:
+        'We could not tell whether your request arrived. ' +
+        'You can send it again: it will not book twice.',
+    });
+  });
 });
 
 describe('what to say when a question fails', () => {
@@ -49,11 +48,19 @@ describe('what to say when a question fails', () => {
     expect(requestProblem(error, 'question').message).not.toMatch(/booking|places|time right now/i);
   });
 
-  it('asks to wait for a reply when the outcome is unknown', () => {
+  it('invites another send when the outcome is unknown', () => {
     expect(requestProblem(new Unreachable(true), 'question')).toEqual({
-      next: 'ask',
+      next: 'retry',
       message:
-        'We could not tell whether your message arrived. Wait for a reply before sending it again.',
+        'We could not tell whether your message arrived. ' +
+        'You can send it again: it will not be sent twice.',
+    });
+  });
+
+  it('says that an earlier send arrived with other details', () => {
+    expect(requestProblem(api(422), 'question')).toEqual({
+      next: 'ask',
+      message: 'Your earlier request arrived with other details. Ask the business to change it.',
     });
   });
 

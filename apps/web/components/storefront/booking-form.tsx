@@ -34,7 +34,6 @@ export function BookingForm({
   const [failure, setFailure] = useState<Failure | null>(null);
   const [sending, setSending] = useState(false);
   const form = useFocusOnError(errors);
-  const problem = draft.unsure === slotId ? requestProblem(null, 'booking') : failure;
 
   async function send(event: SubmitEvent) {
     event.preventDefault();
@@ -45,14 +44,15 @@ export function BookingForm({
     setSending(true);
     try {
       const url = `/api/t/${tenantSlug}/bookings`;
-      const { booking } = await api<{ booking: BookingConfirmationDto }>('POST', url, checked.body);
+      const headers = { 'idempotency-key': draft.keyFor(slotId) };
+      type Answer = { booking: BookingConfirmationDto };
+      const { booking } = await api<Answer>('POST', url, checked.body, headers);
+      draft.forgetKey(slotId);
       sessionStorage.setItem(confirmationKey(tenantSlug), JSON.stringify(booking));
       // Replaced, so that Back does not lead to the form that has already been sent.
       router.replace(`/t/${tenantSlug}/booked`);
     } catch (error) {
-      const found = requestProblem(error, 'booking');
-      if (found.next === 'ask') draft.setUnsure(slotId);
-      setFailure(found);
+      setFailure(requestProblem(error, 'booking'));
       setSending(false);
     }
   }
@@ -102,12 +102,12 @@ export function BookingForm({
       )}
       {/* The message stays with the button: a bar stuck to the window's edge would hide it. */}
       <div className="sticky bottom-0 flex flex-col items-stretch gap-3 bg-surface py-2 sm:items-end">
-        {problem && <Problem>{problem.message}</Problem>}
-        {problem?.next === 'choose-again' ? (
+        {failure && <Problem>{failure.message}</Problem>}
+        {failure?.next === 'choose-again' ? (
           <Link href={backHref} className={buttonVariants({ size: 'large' })}>
             Choose another time
           </Link>
-        ) : problem?.next === 'ask' ? (
+        ) : failure?.next === 'ask' ? (
           <Link href={askHref} className={buttonVariants({ size: 'large' })}>
             Ask the business
           </Link>

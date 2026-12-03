@@ -1,19 +1,24 @@
 'use client';
 
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 
 const empty = { customerName: '', customerEmail: '', customerPhone: '', notes: '' };
 
 function useDraft() {
   const [details, setDetails] = useState(empty);
-  // The time whose request may or may not have arrived: it is not offered for sending again.
-  const [unsure, setUnsure] = useState<string | null>(null);
+  // One key for each time asked for, kept until its request has succeeded: sending again after a
+  // lost answer then books only once.
+  const keys = useRef(new Map<string, string>());
   return {
     details,
     set: (name: keyof typeof empty, value: string) =>
       setDetails((before) => ({ ...before, [name]: value })),
-    unsure,
-    setUnsure,
+    keyFor: (slotId: string) => {
+      const key = keys.current.get(slotId) ?? crypto.randomUUID();
+      keys.current.set(slotId, key);
+      return key;
+    },
+    forgetKey: (slotId: string) => keys.current.delete(slotId),
   };
 }
 

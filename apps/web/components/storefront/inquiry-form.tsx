@@ -2,7 +2,7 @@
 
 import { createInquirySchema } from '@booking/shared';
 import Link from '@/components/storefront/link';
-import { useState, type SubmitEvent } from 'react';
+import { useRef, useState, type SubmitEvent } from 'react';
 import { Field, useFocusOnError } from '@/components/field';
 import { Message } from '@/components/message';
 import { Problem } from '@/components/problem';
@@ -38,6 +38,8 @@ export function InquiryForm({
   const [failure, setFailure] = useState<Failure | null>(null);
   const [state, setState] = useState<'writing' | 'sending' | 'sent'>('writing');
   const form = useFocusOnError(errors);
+  // Kept until the question has arrived, so that sending again after a lost answer sends it once.
+  const key = useRef<string | null>(null);
   const home = (
     <Link href={`/t/${tenantSlug}`} className={buttonVariants({ variant: 'outline' })}>
       See all tours
@@ -61,7 +63,10 @@ export function InquiryForm({
     if ('errors' in checked) return;
     setState('sending');
     try {
-      await api('POST', `/api/t/${tenantSlug}/inquiries`, checked.body);
+      key.current ??= crypto.randomUUID();
+      const headers = { 'idempotency-key': key.current };
+      await api('POST', `/api/t/${tenantSlug}/inquiries`, checked.body, headers);
+      key.current = null;
       setState('sent');
     } catch (error) {
       setFailure(requestProblem(error, 'question'));

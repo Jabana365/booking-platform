@@ -2,7 +2,7 @@ import { ApiError, Unreachable } from './api/browser';
 
 export interface Problem {
   message: string;
-  // What the visitor may do now. "ask" means: do not send it again without finding out.
+  // What the visitor may do now. "ask" means: sending again will not help, so ask the business.
   next: 'retry' | 'choose-again' | 'ask';
 }
 
@@ -28,6 +28,13 @@ export function requestProblem(error: unknown, kind: 'booking' | 'question'): Pr
       );
     }
     if (status === 429) return retry('Too many tries. Wait a minute, then try again.');
+    if (status === 422) {
+      // The key of this request already stands for what was sent the first time.
+      return {
+        next: 'ask',
+        message: 'Your earlier request arrived with other details. Ask the business to change it.',
+      };
+    }
     if (!booking && message === 'Package not found') {
       return retry('That tour is no longer listed. Choose no particular tour and send again.');
     }
@@ -36,10 +43,10 @@ export function requestProblem(error: unknown, kind: 'booking' | 'question'): Pr
   if (error instanceof ApiError && error.status === 503) {
     return retry('The service is busy. Please try again in a moment.');
   }
-  return {
-    next: 'ask',
-    message: booking
-      ? 'We could not tell whether your request arrived. Ask the business before sending it again.'
-      : 'We could not tell whether your message arrived. Wait for a reply before sending it again.',
-  };
+  // The request carries a key, so a first send that did arrive is only answered again.
+  return retry(
+    booking
+      ? 'We could not tell whether your request arrived. You can send it again: it will not book twice.'
+      : 'We could not tell whether your message arrived. You can send it again: it will not be sent twice.',
+  );
 }

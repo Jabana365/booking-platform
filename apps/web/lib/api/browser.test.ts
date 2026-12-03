@@ -66,6 +66,15 @@ describe('api', () => {
     ]);
   });
 
+  it('sends the extra headers of a call on every try of it', async () => {
+    const net = network((sent) => (sent.headers['x-csrf-token'] === 't1' ? stale() : answer(204)));
+
+    await client.api('POST', '/api/a', { n: 1 }, { 'idempotency-key': 'k' });
+
+    const writes = net.sent.filter((sent) => sent.method === 'POST');
+    expect(writes.map((sent) => sent.headers['idempotency-key'])).toEqual(['k', 'k']);
+  });
+
   it('gives up when the new token is refused too', async () => {
     const net = network(stale);
 
