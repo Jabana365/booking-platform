@@ -16,6 +16,8 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      # HTTP/3, which Caddy offers.
+      - "443:443/udp"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
     volumes:
@@ -36,7 +38,7 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
-    image: booking-web
+    image: ${IMAGE_PREFIX:-}booking-web:${IMAGE_TAG:-latest}
     restart: unless-stopped
     logging: *logging
     mem_limit: 512m
@@ -58,10 +60,12 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
       target: runtime
-    image: booking-api
+    image: ${IMAGE_PREFIX:-}booking-api:${IMAGE_TAG:-latest}
     restart: unless-stopped
     logging: *logging
     mem_limit: 320m
+    # Longer than the API gives itself to finish what it is doing.
+    stop_grace_period: 15s
     # Listed one by one, not env_file: variables the API does not read, such as the seed
     # script's bootstrap password, must never reach this container.
     environment:
@@ -138,7 +142,7 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
       target: build
-    image: booking-migrate
+    image: ${IMAGE_PREFIX:-}booking-migrate:${IMAGE_TAG:-latest}
     profiles: [tools]
     logging: *logging
     mem_limit: 320m
@@ -154,8 +158,8 @@ services:
 
   # Creates the first SUPER_ADMIN, after migrate: docker compose run --rm seed
   seed:
-    # The runtime image that the api service builds; nothing to pull from a registry.
-    image: booking-api
+    # The api service's image, which that service builds or pulls.
+    image: ${IMAGE_PREFIX:-}booking-api:${IMAGE_TAG:-latest}
     pull_policy: never
     profiles: [tools]
     logging: *logging
