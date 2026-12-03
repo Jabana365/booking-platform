@@ -5,6 +5,7 @@ import type {
   BookingStatus,
   createBookingSchema,
   listBookingsQuerySchema,
+  searchBookingsSchema,
   updateBookingStatusSchema,
 } from '@booking/shared';
 import type { z } from 'zod';
@@ -108,6 +109,21 @@ export async function createBooking(
 export function createBookingService(prisma: PrismaClient, context: TenantContext) {
   const repository = new BookingRepository(prisma, context);
 
+  // One page of the list, newest first, narrowed by whatever is asked for.
+  async function page(
+    filter: Omit<Parameters<BookingRepository['list']>[0], 'after' | 'take'>,
+    cursor: string | undefined,
+    limit: number,
+  ) {
+    // Looked up within the tenant, so that another tenant's id says nothing about its rows.
+    const after = cursor === undefined ? undefined : await repository.findPosition(cursor);
+    if (after === null) throw failure(400, 'Unknown cursor');
+    // One row more than asked for shows whether there is a next page.
+    const rows = await repository.list({ ...filter, after, take: limit + 1 });
+    const bookings = rows.slice(0, limit).map(toBookingDto);
+    return { bookings, nextCursor: rows.length > limit ? (bookings.at(-1)?.id ?? null) : null };
+  }
+
   return {
     // What waits for the business: requests to answer, and tours that are over to tick off.
     async counts(): Promise<BookingCountsDto> {
@@ -118,15 +134,13 @@ export function createBookingService(prisma: PrismaClient, context: TenantContex
       return { pending, toComplete };
     },
 
-    async list({ status, started, cursor, limit }: z.infer<typeof listBookingsQuerySchema>) {
-      // Looked up within the tenant, so that another tenant's id says nothing about its rows.
-      const after = cursor === undefined ? undefined : await repository.findPosition(cursor);
-      if (after === null) throw failure(400, 'Unknown cursor');
-      // One row more than asked for shows whether there is a next page.
+    list({ status, started, cursor, limit }: z.infer<typeof listBookingsQuerySchema>) {
       const startedBy = started === undefined ? undefined : new Date();
-      const rows = await repository.list({ status, startedBy, after, take: limit + 1 });
-      const bookings = rows.slice(0, limit).map(toBookingDto);
-      return { bookings, nextCursor: rows.length > limit ? (bookings.at(-1)?.id ?? null) : null };
+      return page({ status, startedBy }, cursor, limit);
+    },
+
+    search({ q, cursor, limit }: z.infer<typeof searchBookingsSchema>) {
+      return page({ text: q }, cursor, limit);
     },
 
     async get(id: string): Promise<BookingDto> {

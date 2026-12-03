@@ -2,6 +2,7 @@ import {
   idParamsSchema,
   listBookingsQuerySchema,
   noQuerySchema,
+  searchBookingsSchema,
   updateBookingStatusSchema,
 } from '@booking/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -26,6 +27,13 @@ export function bookingRoutes(app: FastifyInstance, { prisma }: { prisma: Prisma
     '/tenant/booking-counts',
     { preHandler: memberOnly, schema: { querystring: noQuerySchema } },
     async (request) => ({ counts: await serviceFor(request).counts() }),
+  );
+
+  // A search is a POST so that names and emails stay out of logged addresses. It changes nothing.
+  app.post<{ Body: z.infer<typeof searchBookingsSchema> }>(
+    '/tenant/bookings/search',
+    { preHandler: memberOnly, schema: { body: searchBookingsSchema, querystring: noQuerySchema } },
+    async (request) => serviceFor(request).search(request.body),
   );
 
   app.get<{ Params: IdParams }>(

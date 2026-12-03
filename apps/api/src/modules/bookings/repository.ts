@@ -28,6 +28,9 @@ export interface ListPosition {
   createdAt: Date;
 }
 
+// Prisma hands the text to LIKE as it is, where these three would not be taken literally.
+const literally = (text: string) => text.replace(/[\\%_]/g, '\\$&');
+
 export class BookingRepository {
   constructor(
     private readonly db: PrismaClient | Prisma.TransactionClient,
@@ -52,6 +55,16 @@ export class BookingRepository {
     return { slot: { startsAt: { lte: when } } } satisfies Prisma.BookingWhereInput;
   }
 
+  // References are stored in capitals and emails in small letters; names are as the customer typed.
+  private matching(text: string): Prisma.BookingWhereInput[] {
+    const wanted = literally(text);
+    return [
+      { reference: { startsWith: wanted.toUpperCase() } },
+      { customerName: { contains: wanted, mode: 'insensitive' } },
+      { customerEmail: { contains: wanted.toLowerCase() } },
+    ];
+  }
+
   count(status: $Enums.BookingStatus, startedBy?: Date) {
     return this.db.booking.count({
       where: { tenantId: this.scope.tenantId, status, ...(startedBy && this.startedBy(startedBy)) },
@@ -61,11 +74,13 @@ export class BookingRepository {
   list({
     status,
     startedBy,
+    text,
     after,
     take,
   }: {
     status?: $Enums.BookingStatus;
     startedBy?: Date;
+    text?: string;
     after?: ListPosition;
     take: number;
   }) {
@@ -74,6 +89,7 @@ export class BookingRepository {
         tenantId: this.scope.tenantId,
         status,
         ...(startedBy && this.startedBy(startedBy)),
+        ...(text !== undefined && { AND: { OR: this.matching(text) } }),
         ...(after && {
           OR: [
             { createdAt: { lt: after.createdAt } },
