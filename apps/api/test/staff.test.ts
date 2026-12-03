@@ -108,12 +108,11 @@ describe('the tenant profile', () => {
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual(expected);
 
-      const steered = await app.inject({
-        url: `${profileUrl}?tenantId=${other.id}`,
-        cookies: { access },
-        headers: { 'x-tenant-id': other.id },
-      });
+      const headers = { 'x-tenant-id': other.id };
+      const steered = await app.inject({ url: profileUrl, cookies: { access }, headers });
       expect(steered.json()).toEqual(expected);
+      const asked = `${profileUrl}?tenantId=${other.id}`;
+      expect((await app.inject({ url: asked, cookies: { access } })).statusCode).toBe(400);
     },
   );
 
@@ -195,12 +194,11 @@ describe('listing staff', () => {
       ],
     });
 
-    const steered = await app.inject({
-      url: `${url}?tenantId=${b.tenant.id}`,
-      cookies: { access: a.owner.access },
-      headers: { 'x-tenant-id': b.tenant.id },
-    });
-    expect(steered.json()).toEqual(response.json());
+    const cookies = { access: a.owner.access };
+    const headers = { 'x-tenant-id': b.tenant.id };
+    expect((await app.inject({ url, cookies, headers })).json()).toEqual(response.json());
+    const asked = `${url}?tenantId=${b.tenant.id}`;
+    expect((await app.inject({ url: asked, cookies })).statusCode).toBe(400);
   });
 });
 

@@ -1,4 +1,4 @@
-import { changePasswordSchema, loginSchema } from '@booking/shared';
+import { changePasswordSchema, loginSchema, noBodySchema } from '@booking/shared';
 import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
 import type { Env } from '../../config/env.js';
@@ -22,7 +22,7 @@ export function authRoutes(
   );
 
   // Not guarded: this is how an expired access token gets replaced.
-  app.post('/refresh', async (request, reply) => {
+  app.post('/refresh', { schema: { body: noBodySchema } }, async (request, reply) => {
     const session = await authService.refresh(request.cookies[cookieName(env, 'refresh')]);
     if (!session) {
       clearSessionCookies(reply, env);
@@ -34,7 +34,7 @@ export function authRoutes(
 
   app.post<{ Body: z.infer<typeof changePasswordSchema> }>(
     '/password',
-    { preHandler: requireAuth, schema: { body: changePasswordSchema } },
+    { onRequest: requireAuth, schema: { body: changePasswordSchema } },
     async (request, reply) => {
       const { user, cookies } = await authService.changePassword(principalOf(request), request.body);
       setSessionCookies(reply, env, cookies);
@@ -42,12 +42,12 @@ export function authRoutes(
     },
   );
 
-  app.get('/me', { preHandler: requireAuth }, async (request) => ({
+  app.get('/me', { onRequest: requireAuth }, async (request) => ({
     user: await authService.currentUser(principalOf(request)),
   }));
 
   // Not guarded: signing out has to work after the access token has expired.
-  app.post('/logout', async (request, reply) => {
+  app.post('/logout', { schema: { body: noBodySchema } }, async (request, reply) => {
     await authService.logout(request.cookies[cookieName(env, 'refresh')]);
     clearSessionCookies(reply, env);
     return reply.code(204).send();

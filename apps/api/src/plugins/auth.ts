@@ -60,6 +60,8 @@ export async function registerAuth(
   app.decorateRequest('principal', null);
 }
 
+// Guards run in onRequest, before the body is read: a stranger is told nothing about what a route
+// expects.
 export async function requireAuth(request: FastifyRequest): Promise<void> {
   // Some verification failures carry no status and would surface as 500. They all mean the same.
   const claims = await request.jwtVerify<AccessClaims>().catch(() => null);

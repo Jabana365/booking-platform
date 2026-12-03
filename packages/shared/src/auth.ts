@@ -19,6 +19,9 @@ export const nameSchema = z
 // A password being checked is not held to the minimum, which may have been lower when it was set.
 const suppliedPassword = z.string().min(1).max(MAX_PASSWORD_LENGTH);
 
+// A request that carries nothing: no body at all, or an empty object.
+export const noBodySchema = z.union([z.undefined(), z.null(), z.strictObject({})]);
+
 export const loginSchema = z.strictObject({ email: emailSchema, password: suppliedPassword });
 
 export const changePasswordSchema = z

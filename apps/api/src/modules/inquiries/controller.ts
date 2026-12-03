@@ -18,20 +18,20 @@ export function inquiryRoutes(app: FastifyInstance, { prisma }: { prisma: Prisma
 
   app.get<{ Querystring: z.infer<typeof listInquiriesQuerySchema> }>(
     '/tenant/inquiries',
-    { preHandler: memberOnly, schema: { querystring: listInquiriesQuerySchema } },
+    { onRequest: memberOnly, schema: { querystring: listInquiriesQuerySchema } },
     async (request) => serviceFor(request).list(request.query),
   );
 
   app.get<{ Params: IdParams }>(
     '/tenant/inquiries/:id',
-    { preHandler: memberOnly, schema: { params: idParamsSchema, querystring: noQuerySchema } },
+    { onRequest: memberOnly, schema: { params: idParamsSchema, querystring: noQuerySchema } },
     async (request) => ({ inquiry: await serviceFor(request).get(request.params.id) }),
   );
 
   app.patch<{ Params: IdParams; Body: z.infer<typeof updateInquiryStatusSchema> }>(
     '/tenant/inquiries/:id',
     {
-      preHandler: memberOnly,
+      onRequest: memberOnly,
       schema: {
         params: idParamsSchema,
         body: updateInquiryStatusSchema,

@@ -19,33 +19,33 @@ export function bookingRoutes(app: FastifyInstance, { prisma }: { prisma: Prisma
 
   app.get<{ Querystring: z.infer<typeof listBookingsQuerySchema> }>(
     '/tenant/bookings',
-    { preHandler: memberOnly, schema: { querystring: listBookingsQuerySchema } },
+    { onRequest: memberOnly, schema: { querystring: listBookingsQuerySchema } },
     async (request) => serviceFor(request).list(request.query),
   );
 
   app.get(
     '/tenant/booking-counts',
-    { preHandler: memberOnly, schema: { querystring: noQuerySchema } },
+    { onRequest: memberOnly, schema: { querystring: noQuerySchema } },
     async (request) => ({ counts: await serviceFor(request).counts() }),
   );
 
   // A search is a POST so that names and emails stay out of logged addresses. It changes nothing.
   app.post<{ Body: z.infer<typeof searchBookingsSchema> }>(
     '/tenant/bookings/search',
-    { preHandler: memberOnly, schema: { body: searchBookingsSchema, querystring: noQuerySchema } },
+    { onRequest: memberOnly, schema: { body: searchBookingsSchema, querystring: noQuerySchema } },
     async (request) => serviceFor(request).search(request.body),
   );
 
   app.get<{ Params: IdParams }>(
     '/tenant/bookings/:id',
-    { preHandler: memberOnly, schema: { params: idParamsSchema, querystring: noQuerySchema } },
+    { onRequest: memberOnly, schema: { params: idParamsSchema, querystring: noQuerySchema } },
     async (request) => ({ booking: await serviceFor(request).get(request.params.id) }),
   );
 
   app.patch<{ Params: IdParams; Body: z.infer<typeof updateBookingStatusSchema> }>(
     '/tenant/bookings/:id',
     {
-      preHandler: memberOnly,
+      onRequest: memberOnly,
       schema: {
         params: idParamsSchema,
         body: updateBookingStatusSchema,

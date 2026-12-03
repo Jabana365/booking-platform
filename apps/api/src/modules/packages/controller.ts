@@ -18,19 +18,19 @@ export function packageRoutes(app: FastifyInstance, { prisma }: { prisma: Prisma
 
   app.get(
     '/tenant/packages',
-    { preHandler: memberOnly, schema: { querystring: noQuerySchema } },
+    { onRequest: memberOnly, schema: { querystring: noQuerySchema } },
     async (request) => ({ packages: await serviceFor(request).list() }),
   );
 
   app.get<{ Params: IdParams }>(
     '/tenant/packages/:id',
-    { preHandler: memberOnly, schema: { params: idParamsSchema, querystring: noQuerySchema } },
+    { onRequest: memberOnly, schema: { params: idParamsSchema, querystring: noQuerySchema } },
     async (request) => ({ package: await serviceFor(request).get(request.params.id) }),
   );
 
   app.post<{ Body: z.infer<typeof createPackageSchema> }>(
     '/tenant/packages',
-    { preHandler: ownerOnly, schema: { body: createPackageSchema, querystring: noQuerySchema } },
+    { onRequest: ownerOnly, schema: { body: createPackageSchema, querystring: noQuerySchema } },
     async (request, reply) => {
       const created = await serviceFor(request).create(request.body);
       return reply.code(201).send({ package: created });
@@ -40,7 +40,7 @@ export function packageRoutes(app: FastifyInstance, { prisma }: { prisma: Prisma
   app.patch<{ Params: IdParams; Body: z.infer<typeof updatePackageSchema> }>(
     '/tenant/packages/:id',
     {
-      preHandler: ownerOnly,
+      onRequest: ownerOnly,
       schema: { params: idParamsSchema, body: updatePackageSchema, querystring: noQuerySchema },
     },
     async (request) => ({

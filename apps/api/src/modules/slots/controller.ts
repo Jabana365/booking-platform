@@ -21,14 +21,14 @@ export function slotRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaCli
 
   app.get<{ Querystring: z.infer<typeof listDeparturesQuerySchema> }>(
     '/tenant/departures',
-    { preHandler: memberOnly, schema: { querystring: listDeparturesQuerySchema } },
+    { onRequest: memberOnly, schema: { querystring: listDeparturesQuerySchema } },
     async (request) => listDepartures(prisma, tenantContext(request), request.query),
   );
 
   app.get<{ Params: IdParams; Querystring: z.infer<typeof listSlotsQuerySchema> }>(
     '/tenant/packages/:id/slots',
     {
-      preHandler: memberOnly,
+      onRequest: memberOnly,
       schema: { params: idParamsSchema, querystring: listSlotsQuerySchema },
     },
     async (request) => ({
@@ -39,7 +39,7 @@ export function slotRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaCli
   app.post<{ Params: IdParams; Body: z.infer<typeof createSlotSchema> }>(
     '/tenant/packages/:id/slots',
     {
-      preHandler: memberOnly,
+      onRequest: memberOnly,
       schema: { params: idParamsSchema, body: createSlotSchema, querystring: noQuerySchema },
     },
     async (request, reply) => {
@@ -51,7 +51,7 @@ export function slotRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaCli
   app.post<{ Params: IdParams; Body: z.infer<typeof repeatSlotsSchema> }>(
     '/tenant/packages/:id/slots/repeat',
     {
-      preHandler: memberOnly,
+      onRequest: memberOnly,
       schema: { params: idParamsSchema, body: repeatSlotsSchema, querystring: noQuerySchema },
     },
     async (request, reply) => {
@@ -63,7 +63,7 @@ export function slotRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaCli
   app.patch<{ Params: IdParams; Body: z.infer<typeof updateSlotSchema> }>(
     '/tenant/slots/:id',
     {
-      preHandler: memberOnly,
+      onRequest: memberOnly,
       schema: { params: idParamsSchema, body: updateSlotSchema, querystring: noQuerySchema },
     },
     async (request) => ({
@@ -73,7 +73,7 @@ export function slotRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaCli
 
   app.delete<{ Params: IdParams }>(
     '/tenant/slots/:id',
-    { preHandler: memberOnly, schema: { params: idParamsSchema, querystring: noQuerySchema } },
+    { onRequest: memberOnly, schema: { params: idParamsSchema, querystring: noQuerySchema } },
     async (request, reply) => {
       await serviceFor(request).remove(request.params.id);
       return reply.code(204).send();

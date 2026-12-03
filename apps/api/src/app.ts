@@ -12,7 +12,7 @@ import { staffRoutes } from './modules/staff/controller.js';
 import { storefrontRoutes } from './modules/storefront/controller.js';
 import { tenantRoutes } from './modules/tenants/controller.js';
 import { registerAuth } from './plugins/auth.js';
-import { registerErrorHandlers } from './plugins/errors.js';
+import { frameworkError, registerErrorHandlers } from './plugins/errors.js';
 import { healthRoutes } from './plugins/health.js';
 import { registerSecurity } from './plugins/security.js';
 import { registerValidation } from './plugins/validation.js';
@@ -30,6 +30,7 @@ export async function buildApp({
     logger: { level: env.LOG_LEVEL },
     // Every request body here is a short JSON document, and the container is small.
     bodyLimit: 64 * 1024,
+    frameworkErrors: frameworkError,
     trustProxy: env.TRUST_PROXY.length > 0 ? env.TRUST_PROXY : false,
   });
 

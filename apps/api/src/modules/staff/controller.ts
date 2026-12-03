@@ -15,23 +15,23 @@ export function staffRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaCl
   const serviceFor = (request: FastifyRequest) =>
     createStaffService(prisma, tenantContext(request), principalOf(request).role);
 
-  app.get('/tenant', { preHandler: memberOnly }, async (request) => ({
+  app.get('/tenant', { onRequest: memberOnly }, async (request) => ({
     tenant: await serviceFor(request).tenant(),
   }));
 
   app.patch<{ Body: z.infer<typeof updateProfileSchema> }>(
     '/tenant',
-    { preHandler: ownerOnly, schema: { body: updateProfileSchema, querystring: noQuerySchema } },
+    { onRequest: ownerOnly, schema: { body: updateProfileSchema, querystring: noQuerySchema } },
     async (request) => ({ tenant: await serviceFor(request).updateProfile(request.body) }),
   );
 
-  app.get('/tenant/staff', { preHandler: ownerOnly }, async (request) => ({
+  app.get('/tenant/staff', { onRequest: ownerOnly }, async (request) => ({
     staff: await serviceFor(request).list(),
   }));
 
   app.post<{ Body: z.infer<typeof createStaffSchema> }>(
     '/tenant/staff',
-    { preHandler: ownerOnly, schema: { body: createStaffSchema } },
+    { onRequest: ownerOnly, schema: { body: createStaffSchema } },
     async (request, reply) => {
       const staff = await serviceFor(request).create(request.body);
       return reply.code(201).send({ staff });
@@ -40,7 +40,7 @@ export function staffRoutes(app: FastifyInstance, { prisma }: { prisma: PrismaCl
 
   app.patch<{ Params: z.infer<typeof idParamsSchema>; Body: z.infer<typeof updateStaffSchema> }>(
     '/tenant/staff/:id',
-    { preHandler: ownerOnly, schema: { params: idParamsSchema, body: updateStaffSchema } },
+    { onRequest: ownerOnly, schema: { params: idParamsSchema, body: updateStaffSchema } },
     async (request) => ({
       staff: await serviceFor(request).setDisabled(request.params.id, request.body.disabled),
     }),

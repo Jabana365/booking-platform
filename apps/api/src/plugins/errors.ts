@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Prisma } from '../generated/prisma/client.js';
 
 const clientErrorCodes: Record<number, string> = {
@@ -21,6 +21,20 @@ function isOverload(error: Error): boolean {
     (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028') ||
     error.message === 'timeout exceeded when trying to connect'
   );
+}
+
+// What Fastify refuses before routing, such as a malformed address, passes no hook and no error
+// handler. The message is fixed because Fastify's own repeats the address.
+export function frameworkError(error: FastifyError, _request: FastifyRequest, reply: FastifyReply) {
+  const status = error.statusCode ?? 400;
+  void reply
+    .code(status)
+    .headers({
+      'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none';frame-ancestors 'none'",
+      'x-content-type-options': 'nosniff',
+    })
+    .send({ error: { code: 'BAD_REQUEST', message: 'The address is not valid' } });
 }
 
 export function registerErrorHandlers(app: FastifyInstance): void {
