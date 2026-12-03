@@ -145,3 +145,9 @@
 **Root cause:** `app/t/[tenantSlug]/error.tsx` covers the pages below the layout beside it, not that layout, and the layout is what reads the business.
 **Fix:** `apps/web/app/t/error.tsx`, one segment higher, shows the same screen.
 **Prevention:** For each request a layout makes, stop the service behind it and look at the screen on a production build. No automated test covers this: the journeys cannot stop the API.
+
+## [2026-12-03] Prefetched links spent the visitor's allowance
+**Symptom:** With the new limits, a visitor who booked and then looked through the calendar was shown an error: the API had answered 429.
+**Root cause:** Next reads links in view ahead. A tour page has a link for every open day, and each read ran the layout and the page title, two API requests each: about ninety per view.
+**Fix:** Storefront links turn prefetching off (`apps/web/components/storefront/link.tsx`); a journey fails if any page reads ahead.
+**Prevention:** Before setting a limit, count in the API log what one real visit costs on a production build.

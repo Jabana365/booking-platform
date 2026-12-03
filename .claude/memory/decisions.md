@@ -103,6 +103,7 @@
 **Alternatives considered:** Accept fixed-window everywhere (burst at window edges).
 **Trade-offs accepted:** About 30 lines of custom code if needed.
 **Revisit when:** Phase 1 verification.
+**Replaced 2026-12-03:** by "Requests are limited by a sliding window of our own, on Redis". The plugin is not used.
 
 ## [2026-12-02] Test and load strategy
 **Context:** Spec requires proof of 1,000-user reliability.
@@ -159,6 +160,7 @@
 **Alternatives considered:** AOF (disk writes on a small box).
 **Trade-offs accepted:** A Redis restart resets rate limits and forgets idempotency keys.
 **Revisit when:** idempotency has to survive restarts (check in plan 4 and before payments).
+**Since 2026-12-03:** request keys live in Postgres, so a Redis restart now only resets counters.
 
 ## [2026-12-02] Compression in Caddy only; ESLint composed by hand; CI on GitHub Actions
 **Context:** Next compresses by default, so Caddy never applied zstd. `eslint-config-next` depends on a React plugin without ESLint 10 support. The concurrency test and image build must run on every change.
@@ -236,6 +238,7 @@
 **Alternatives considered:** A stopgap limiter now (replaced a few plans later).
 **Trade-offs accepted:** The branch is not safe to expose as it is.
 **Revisit when:** plan 4.
+**Closed 2026-12-03:** plan 4a limits all of these.
 
 ## [2026-12-02] A change to the current state writes nothing
 **Context:** Repeated or concurrent PATCH requests for a tenant status or a staff account.
@@ -268,16 +271,11 @@
 ## [2026-12-02] Open items after the auth plan
 Known limitations that are accepted for now. "By reading" means found in review and not reproduced.
 
-- No rate limiting until plan 4 (see above).
+- Closed by plan 4a (2026-12-03): rate limiting; a password change outliving a logout or reuse detection; logout without a refresh cookie; errors raised before routing; unvalidated query strings and bodies; 400 before 401.
 - Two revocations touching the same token rows at once (suspend or disable against logout or reuse detection) could deadlock: one request gets 500, is rolled back, and succeeds on retry. By reading.
-- A password change already in flight can commit after a logout or reuse detection ended the caller's session, and then starts a new one. It needs the current password. By reading. Due in plan 4, together with throttling for login, refresh, password change and staff creation, and schemas for query strings.
-- Logout without a refresh cookie clears the cookies and answers 204 but revokes nothing, so the session behind the access token stays live.
 - `passwordSchema` accepts lone surrogates, which hash alike: another lone surrogate in the same place also verifies.
 - Rotated refresh-token rows are cleaned up only at login, so a session kept alive by refreshing grows by one row per rotation.
 - Two seed runs at the same moment: one fails on the unique email; running it again prints `exists`. By reading.
-- Errors that Fastify raises before routing, a malformed URL (400) and an over-long path parameter (414), have Fastify's own body: outside the API error shape and without the API's security headers, `Cache-Control` and CSP included. Only the 414 was reproduced through Caddy; the 400 against the API alone. A `frameworkErrors` handler would close it.
-- No route validates the query string, so unknown query parameters are ignored on every method, although the project rules say to reject unknown keys. Refresh and logout declare no body schema either, so a body sent to them is not validated.
-- An anonymous request with an invalid body to a protected route gets 400 rather than 401, because validation runs before the guard.
 - The tenant and staff lists are not paginated.
 - Creating staff with an address already in use returns 409, which tells an owner that the address has an account somewhere. It follows from globally unique emails.
 - The CSRF secret is not rotated at login or logout.
@@ -346,12 +344,12 @@ Known limitations that are accepted for now. "By reading" means found in review 
 ## [2026-12-02] Open items after the booking engine
 Known limitations that are accepted for now.
 
-- Public booking and inquiry are not rate limited and take no idempotency key until plan 4: anyone could fill every slot, and a double submit books twice. No deployment before then.
+- Closed by plan 4a (2026-12-03): public booking and inquiry are limited by address, and a resent request counts once.
 - A booking or inquiry already in flight can commit just as its business is suspended or its package unpublished.
 - Packages cannot be deleted, only unpublished; a slot with any booking cannot be deleted.
 - The package list is capped at 100 on the storefront and not paged in the dashboard. The public calendar reads availability by month (at most 1000 dates a month); the public package route and the dashboard slot list are still capped at 200.
-- No confirmation email (plan 4), no read API for the audit log, no way yet to erase a customer (the schema allows it).
-- Queries behind public routes still hit the database on every request (cache in plan 4).
+- No confirmation email (plan 4b), no read API for the audit log, no way yet to erase a customer (the schema allows it).
+- Queries behind public routes still hit the database on every request (cache in plan 4b).
 
 ## [2026-12-03] A business's calendar is reckoned in the API
 **Context:** Departures by day, weekly series and monthly availability all turn local dates into instants, and the web app must show the same days.
@@ -398,11 +396,56 @@ Known limitations that are accepted for now.
 **Alternatives considered:** none yet.
 **Trade-offs accepted:** none yet.
 **Revisit when:** plan 4 and the load test are done.
+**Since plan 4a (2026-12-03):** the first three points are met (see the entries below); the memory figures still need the load test.
 
 ## [2026-12-03] Open items after the web app
 Known limitations that are accepted for now.
 
-- The super admin has no screen to change the bootstrap password: the account page belongs to the dashboard. The API route works.
+- Closed by plan 4a (2026-12-03): the super admin changes their password at `/admin/account`.
 - The dashboard shows and edits only the next 200 dates of a tour, and says so.
 - There is no way in the web app to erase a customer, change a business's time zone or currency, or reset a forgotten password.
 - Photos stay in Phase 2.
+
+## [2026-12-03] Requests are limited by a sliding window of our own, on Redis
+**Context:** The brief names `@fastify/rate-limit`; its README offers no sliding window.
+**Choice:** `plugins/limiter.ts` keeps one sorted set per key, counted by one script on Redis's clock, and every key expires with its window. `plugins/limits.ts` applies it per minute; a refusal is 429 `RATE_LIMITED` with `Retry-After`. `/api/health` and `/api/ready` are never counted.
+
+| Counted by | Requests | Default | Without Redis |
+|---|---|---|---|
+| Address | every `/api` request | 300 | allowed |
+| Address, per route | sign-in, password change | 10 | refused, 503 |
+| Account | password change | 10 | refused, 503 |
+| Address, per route | session refresh, adding staff | 10 | allowed |
+| Address | public booking and question together | 10 | allowed |
+| Business, public side | everything under `/api/t/<slug>` | 600 | allowed |
+| Business, members | its signed-in tenant routes | 600 | allowed |
+
+A new route is counted by address without doing anything; a route that checks a password or writes for the public says so with `config: { limit }`. The API waits up to 2 s for Redis before it listens, so that the first requests are counted.
+**Alternatives considered:** The plugin, alone or beside our own; limiting in the process; refusing everything without Redis.
+**Trade-offs accepted:** About a hundred lines of ours. A refused try is not counted, so a caller who keeps trying gets one through whenever one leaves the window. While Redis is away the public forms are unlimited.
+**Revisit when:** the k6 run (its one address needs raised limits), or a business reaches its public limit with real visitors.
+
+## [2026-12-03] The key of a resent request is stored on the row it made
+**Context:** After an answer that never arrived, a visitor has to be able to send again without booking twice. The brief lists idempotency keys under Redis.
+**Choice:** An optional `Idempotency-Key` (a UUID) on public booking and inquiry, kept in `Booking.idempotencyKey` and `Inquiry.idempotencyKey`, unique per business, written in the same transaction. The same details are answered as before and write nothing, even once the date is full or passed; other details are 422. The web app keeps one key per time until it hears success.
+**Alternatives considered:** Redis (lost on a restart, and written apart from the booking).
+**Trade-offs accepted:** One column and one index on each table. The web app keeps its key in memory only: after a reload the same details are a new request.
+**Revisit when:** payments need keys of their own (Phase 2).
+
+## [2026-12-03] The web server names the visitor, and the storefront reads nothing ahead
+**Context:** Public pages are read by the web server. Next also read every link in view ahead: measured on the local stack at the default limits, one booking cost the API 96 requests and the visitor was refused 63 times during a booking and a few calendar clicks.
+**Choice:** Caddy and the web container have fixed addresses, the only ones in `TRUST_PROXY`; the web server passes on the last entry of `X-Forwarded-For` (`lib/visitor.ts`). Storefront links use `components/storefront/link.tsx`, which turns prefetching off. Measured after: 14 requests for a booking, 30 for ten calendar clicks, no refusal.
+**Alternatives considered:** Higher limits (the cost stays); prefetching on hover (more code for a pointer-only gain).
+**Trade-offs accepted:** A click waits for the server behind the loading screen.
+**Revisit when:** public pages can be cached.
+
+## [2026-12-03] Open items after the protections
+Known limitations that are accepted for now.
+
+- A business's public side shares one counter, so a flood from a few addresses can hold its storefront at 429 while it lasts. Its dashboard is unaffected.
+- Sign-in is counted by address, not by account: a count per email would let anyone lock an owner out.
+- An IPv6 caller is counted by whole address, so one who holds a network of them can rotate past the limits by address.
+- Not checked: whether IPv6 visitors reach Caddy under their own address on the server, or all as Docker's. Check at deploy.
+- A Redis that is connected but not answering costs a request up to a second for each count. By reading.
+- Journeys against a local stack need the raised limits that CI writes.
+

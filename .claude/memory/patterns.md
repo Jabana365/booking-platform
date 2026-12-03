@@ -36,3 +36,12 @@
 **Example:** `apps/web/components/dashboard/booking-detail.tsx` (the question replaces or follows the button, names the effect, and offers the way back).
 **Don't:** use `window.confirm`.
 
+## Storefront link
+**Use when:** linking from a page under `/t/<slug>`.
+**Example:** `apps/web/components/storefront/calendar.tsx` imports `Link` from `components/storefront/link`.
+**Don't:** import `next/link` there: it reads every link in view ahead, and each read costs the API two requests of the visitor's allowance.
+
+## Limiting a route
+**Use when:** a new route checks a password or lets the public write.
+**Example:** `apps/api/src/modules/storefront/controller.ts` (`config: { limit: 'public-write' }`; every route is already counted by address, and member routes by business).
+**Don't:** count in the handler: a refused or invalid request would then be free.

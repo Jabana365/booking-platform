@@ -6,7 +6,7 @@
 > Approved brief and decisions: `docs/BRIEF.md`.
 
 **Goal:** Multi-tenant SaaS where travel/service businesses run a public booking storefront at `/t/<slug>` and manage inquiries, bookings and availability from a protected dashboard.
-**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation, auth, tenant provisioning, staff, and the booking engine, dashboard views and the web app built (plans 1, 2 and 3a to 3c, see `docs/superpowers/plans/`); no rate limiting, cache or email yet.
+**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation, auth, tenant provisioning, staff, and the booking engine, dashboard views and the web app built (plans 1, 2 and 3a to 3c, see `docs/superpowers/plans/`), then request limits and safe resending (plan 4a); no cache or email yet.
 **Live at:** not deployed
 
 ## Stack
@@ -17,7 +17,7 @@
 | Backend | Fastify 5 on Node LTS — modular monolith: controller → service → repository |
 | Shared | `packages/shared`: Zod 4 schemas, DTO types, role enums (used by web and api) |
 | Database | PostgreSQL 16, Prisma 7.x (`@prisma/adapter-pg`; do NOT use the Prisma 8 RC) |
-| Cache / limits | Redis 7 via `ioredis` — rate limits, tenant catalog cache, idempotency keys |
+| Cache / limits | Redis 7 via `ioredis` — rate limits, tenant catalog cache (planned); request keys live on the booking in Postgres |
 | Auth | `@fastify/jwt` (15 min access) + rotating hashed refresh tokens, Argon2id, HttpOnly Secure SameSite=Strict cookies |
 | Email | Resend, sent from a Postgres `outbox` table by an in-process worker |
 | Payments (Phase 2) | Stripe Checkout + signed webhooks. Tenant payouts via Connect Standard — pending user confirmation |
@@ -61,7 +61,7 @@ docker compose --profile tools build                     # full stack (needs .en
 docker compose run --rm migrate && docker compose up -d --wait
 docker compose run --rm seed                             # first SUPER_ADMIN, after migrate; safe to repeat
 ```
-The journeys run against `E2E_BASE_URL` (default `http://localhost`) on a throwaway stack, create their own businesses, and need `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` in the shell. Set `E2E_CHROMIUM_PATH` to use a browser already installed instead of `playwright install chromium`.
+The journeys run against `E2E_BASE_URL` (default `http://localhost`) on a throwaway stack with the raised `RATE_LIMIT_*` values that `.github/workflows/ci.yml` writes, create their own businesses, and need `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` in the shell. Set `E2E_CHROMIUM_PATH` to use a browser already installed instead of `playwright install chromium`.
 Both seed commands read `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` (12 to 128 characters) from the shell or `.env`.
 
 ## Project rules

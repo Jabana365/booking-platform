@@ -13,10 +13,10 @@
 | ✓ CI | `.github/workflows/ci.yml` |
 | ✓ Access JWT, guards (`requireAuth`, `requireRole`), `Principal`, `TenantContext` from the session | `apps/api/src/plugins/auth.ts` |
 | ✓ Tenant scope from the public slug (`publicScope`, `resolveStorefront`) and the public routes `/api/t/:tenantSlug` | `apps/api/src/plugins/auth.ts`, `apps/api/src/modules/storefront/` |
-| Rate limiting (per IP, per tenant, sliding window) | `apps/api/src/plugins/rate-limit.ts` |
+| ✓ Rate limiting (sliding window on Redis; what is counted) | `apps/api/src/plugins/limiter.ts`, `limits.ts` |
 | ✓ CSRF, Origin check, Helmet, CORS, cookie names (`cookieName`) | `apps/api/src/plugins/security.ts` |
 | ✓ Zod route validation | `apps/api/src/plugins/validation.ts` |
-| ✓ Redis client (cache helpers and idempotency planned) | `apps/api/src/plugins/redis.ts` |
+| ✓ Redis client (cache planned) | `apps/api/src/plugins/redis.ts` |
 | ✓ Auth (login, me, refresh rotation, password change, logout); session cookies, Argon2id, refresh tokens | `apps/api/src/modules/auth/` (`cookies.ts`, `password.ts`, `tokens.ts`) |
 | ✓ Tenants, SUPER_ADMIN provisioning (`/api/admin/tenants`); `toTenantDto`, `toStaffDto` | `apps/api/src/modules/tenants/` |
 | ✓ Own tenant and staff management (`/api/tenant`, `/api/tenant/staff`); model for tenant-scoped modules | `apps/api/src/modules/staff/` |
@@ -36,7 +36,7 @@
 | ✓ Sign in, dashboard (departures, bookings, inquiries, tours and dates, settings, account) | `apps/web/app/login/`, `apps/web/app/dashboard/`, `apps/web/components/dashboard/` |
 | ✓ Platform admin (businesses) | `apps/web/app/admin/`, `apps/web/components/admin/` |
 | ✓ Browser calls to the API (CSRF, one session refresh across tabs) | `apps/web/lib/api/browser.ts`, `session.ts`; hooks `lib/use-request.ts`, `lib/use-pages.ts` |
-| ✓ Server reads for public pages | `apps/web/lib/api/server.ts`, `lib/storefront.ts` |
+| ✓ Server reads for public pages, in the visitor's name | `apps/web/lib/api/server.ts`, `lib/storefront.ts`, `lib/visitor.ts` |
 | ✓ Formatting (money, times in a business's zone), form bodies from shared schemas | `apps/web/lib/format.ts`, `form.ts`, `tour.ts`, `business.ts` |
 | ✓ Page content policy and brand colour | `apps/web/proxy.ts`, `lib/csp.ts`, `lib/brand.ts` |
 | ✓ UI pieces | `apps/web/components/ui/`, `components/field.tsx`, `problem.tsx`, `loading.tsx` |
