@@ -8,8 +8,9 @@ COPY packages/shared/package.json packages/shared/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --filter "web..."
+COPY packages/shared packages/shared
 COPY apps/web apps/web
-RUN pnpm --filter web build
+RUN pnpm --filter @booking/shared build && pnpm --filter web build
 
 FROM node:26.14.0-trixie-slim AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0

@@ -40,6 +40,9 @@ services:
     restart: unless-stopped
     logging: *logging
     mem_limit: 512m
+    environment:
+      API_INTERNAL_URL: http://api:4000
+      APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN in .env}
     networks: [edge]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
