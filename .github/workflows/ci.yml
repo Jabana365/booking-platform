@@ -74,5 +74,7 @@ jobs:
         run: |
           set -a && . ./.env && set +a
           pnpm --filter web e2e
+      - name: Back the database up and prove it restores
+        run: ops/test-backup.sh
       - if: failure()
         run: docker compose logs

@@ -176,6 +176,34 @@ services:
       db:
         condition: service_healthy
 
+  # One backup each time it is run, from cron: docker compose run --rm backup
+  backup:
+    build:
+      context: .
+      dockerfile: ops/backup.Dockerfile
+    image: ${IMAGE_PREFIX:-}booking-backup:${IMAGE_TAG:-latest}
+    profiles: [tools]
+    logging: *logging
+    mem_limit: 256m
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      BACKUP_SPACES_BUCKET: ${BACKUP_SPACES_BUCKET:-}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-}
+      RCLONE_CONFIG_SPACES_TYPE: s3
+      RCLONE_CONFIG_SPACES_PROVIDER: DigitalOcean
+      RCLONE_CONFIG_SPACES_ENDPOINT: ${SPACES_ENDPOINT:-}
+      RCLONE_CONFIG_SPACES_ACCESS_KEY_ID: ${SPACES_KEY:-}
+      RCLONE_CONFIG_SPACES_SECRET_ACCESS_KEY: ${SPACES_SECRET:-}
+    networks: [data, out]
+    depends_on:
+      db:
+        condition: service_healthy
+
 networks:
   edge:
     ipam:
@@ -185,6 +213,8 @@ networks:
           ip_range: 172.28.0.128/25
   data:
     internal: true
+  # The way out to where backups are stored; the database's own network has none.
+  out: {}
 
 volumes:
   pgdata:
