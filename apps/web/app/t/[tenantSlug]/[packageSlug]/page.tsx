@@ -48,6 +48,11 @@ export default async function TourPage({ params, searchParams }: Props) {
 
   return (
     <section className={card}>
+      {one('notice') === 'taken' && (
+        <p role="status" className="border-b border-line-soft p-4 font-semibold sm:px-5">
+          That time can no longer take your party. Please choose again.
+        </p>
+      )}
       {/* The bar sits outside the grid: inside a grid row of its own it could not stick. */}
       <div className="grid md:grid-cols-[1.4fr_1fr] lg:grid-cols-[1fr_1.4fr_1fr]">
         <div className="flex min-w-0 flex-col items-start gap-3 p-4 sm:p-5 md:col-span-2 lg:col-span-1">
