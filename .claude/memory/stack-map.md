@@ -32,10 +32,15 @@
 | Payments / Stripe webhooks (Phase 2) | `apps/api/src/modules/payments/` |
 | ✓ Prisma schema and migrations | `apps/api/prisma/` |
 | ✓ Shared Zod schemas and types (enums, auth, tenants and staff, catalog, bookings and inquiries) | `packages/shared/src/` |
-| Public storefront | `apps/web/app/t/[tenantSlug]/` |
-| Tenant dashboard | `apps/web/app/(dashboard)/` |
-| Super-admin screens | `apps/web/app/(admin)/` |
-| Revalidation route (api → web) | `apps/web/app/api/revalidate/route.ts` |
+| ✓ Public storefront (tours, dates, booking, question) | `apps/web/app/t/[tenantSlug]/`, `apps/web/components/storefront/` |
+| ✓ Sign in, dashboard (departures, bookings, inquiries, tours and dates, settings, account) | `apps/web/app/login/`, `apps/web/app/dashboard/`, `apps/web/components/dashboard/` |
+| ✓ Platform admin (businesses) | `apps/web/app/admin/`, `apps/web/components/admin/` |
+| ✓ Browser calls to the API (CSRF, one session refresh across tabs) | `apps/web/lib/api/browser.ts`, `session.ts`; hooks `lib/use-request.ts`, `lib/use-pages.ts` |
+| ✓ Server reads for public pages | `apps/web/lib/api/server.ts`, `lib/storefront.ts` |
+| ✓ Formatting (money, times in a business's zone), form bodies from shared schemas | `apps/web/lib/format.ts`, `form.ts`, `tour.ts`, `business.ts` |
+| ✓ Page content policy and brand colour | `apps/web/proxy.ts`, `lib/csp.ts`, `lib/brand.ts` |
+| ✓ UI pieces | `apps/web/components/ui/`, `components/field.tsx`, `problem.tsx`, `loading.tsx` |
+| ✓ End-to-end journeys (fixtures in `setup.ts`) | `apps/web/e2e/`, `apps/web/playwright.config.ts` |
 | ✓ Docker / reverse proxy | `docker-compose.yml`, `docker-compose.dev.yml`, `Caddyfile`, `apps/*/Dockerfile` |
 | Backup and load-test scripts | `ops/backup-pg.sh`, `ops/k6/booking-1000.js` |
 | Approved brief | `docs/BRIEF.md` |

@@ -133,3 +133,9 @@
 **Root cause:** `contains` and `startsWith` put the text into `LIKE` or `ILIKE` as it is.
 **Fix:** `literally` in `apps/api/src/modules/bookings/repository.ts` escapes `\`, `%` and `_`.
 **Prevention:** Escape any text a user types before a Prisma text filter, and test it against a decoy that only a wildcard would match.
+
+## [2026-12-03] A stuck action bar hid the message about its own failure
+**Symptom:** On a phone, a refused booking seemed to do nothing: the message was under the bar with the send button.
+**Root cause:** The message sat in the form below a `position: sticky` bar, which covers what follows it.
+**Fix:** The message moved inside the bar (`apps/web/components/storefront/booking-form.tsx`).
+**Prevention:** Put what answers a button where the button is, and look at the failure on a 375 px screenshot.

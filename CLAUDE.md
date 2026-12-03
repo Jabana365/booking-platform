@@ -6,7 +6,7 @@
 > Approved brief and decisions: `docs/BRIEF.md`.
 
 **Goal:** Multi-tenant SaaS where travel/service businesses run a public booking storefront at `/t/<slug>` and manage inquiries, bookings and availability from a protected dashboard.
-**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation, auth, tenant provisioning, staff, and the booking engine and dashboard views in the API built (plans 1, 2, 3a and 3b, see `docs/superpowers/plans/`); no web screens or rate limiting yet.
+**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation, auth, tenant provisioning, staff, and the booking engine, dashboard views and the web app built (plans 1, 2 and 3a to 3c, see `docs/superpowers/plans/`); no rate limiting, cache or email yet.
 **Live at:** not deployed
 
 ## Stack
@@ -31,7 +31,7 @@
 ```
 booking-platform/
   apps/api/            Fastify: src/{modules,plugins,config}, prisma/, Dockerfile
-  apps/web/            Next.js: app/t/[tenantSlug], app/(dashboard), app/(admin), Dockerfile
+  apps/web/            Next.js: app/{t/[tenantSlug],login,dashboard,admin}, components, lib, e2e, Dockerfile
   packages/shared/     Zod schemas + types
   ops/                 backup-pg.sh, k6/booking-1000.js
   docs/BRIEF.md        approved recommendation
@@ -55,10 +55,13 @@ pnpm dev            # web + api dev servers
 pnpm --filter api prisma migrate dev                     # create/apply a migration
 pnpm --filter @booking/shared build && pnpm --filter api seed   # first SUPER_ADMIN, local database
 
+pnpm --filter web e2e                                    # journeys against a running stack
+
 docker compose --profile tools build                     # full stack (needs .env)
 docker compose run --rm migrate && docker compose up -d --wait
 docker compose run --rm seed                             # first SUPER_ADMIN, after migrate; safe to repeat
 ```
+The journeys run against `E2E_BASE_URL` (default `http://localhost`) on a throwaway stack, create their own businesses, and need `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` in the shell. Set `E2E_CHROMIUM_PATH` to use a browser already installed instead of `playwright install chromium`.
 Both seed commands read `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` (12 to 128 characters) from the shell or `.env`.
 
 ## Project rules

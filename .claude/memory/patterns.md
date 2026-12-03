@@ -20,3 +20,19 @@
 **Use when:** a route touches tenant data, or two requests can change the same row.
 **Example:** `apps/api/test/slots.test.ts` (another business gets 404 and nothing changes; `whileUncommitted` holds a competing transaction open).
 **Don't:** rely on `Promise.all` alone to prove an ordering.
+
+## Signed-in screen
+**Use when:** a dashboard or admin screen reads or changes data.
+**Example:** `apps/web/components/dashboard/inquiry-list.tsx` (`useLoad` or `usePages` to read, `useRequest` to write, `LoadFailure` and `Loading` while there is nothing to show, then read again after every change, refused ones included).
+**Don't:** fetch in a server component, keep a changed copy of a row in state, or offer a move the API will refuse.
+
+## Form
+**Use when:** something typed goes to the API.
+**Example:** `apps/web/components/dashboard/staff-list.tsx` (`formBody` with the shared schema, or a tested body function in `lib/` where text has to be converted; `Field` with the error beside it; `useFocusOnError`; a refusal in `Problem`).
+**Don't:** repeat a rule the shared schema already holds, or send an optional field empty.
+
+## Confirm before what cannot be undone
+**Use when:** cancelling, deleting or suspending.
+**Example:** `apps/web/components/dashboard/booking-detail.tsx` (the question replaces or follows the button, names the effect, and offers the way back).
+**Don't:** use `window.confirm`.
+

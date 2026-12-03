@@ -366,3 +366,43 @@ Known limitations that are accepted for now.
 **Alternatives considered:** A trigram index (an extension and a migration for 25 ms).
 **Trade-offs accepted:** Search and the to-complete count grow with the business's history.
 **Revisit when:** a business has several times that many bookings, or either shows in the k6 run: `pg_trgm` for search, and a partial index for the count.
+
+## [2026-12-03] Public pages are rendered on request, and nothing is cached on the web server
+**Context:** A storefront has to be indexable and show places left as they are; the dashboard must never be shared between people.
+**Choice:** Public pages under `/t/<slug>` are rendered per request and read the public API with `cache: 'no-store'` (`apps/web/lib/api/server.ts`). Every signed-in screen (dashboard, platform admin, login) reads the API from the browser; the server renders only an empty frame. Nothing is decided on the server from cookies: a visit that starts on another site sends no Strict cookies with the page.
+**Alternatives considered:** Incremental regeneration with revalidation tags (stale places left, and an invalidation path before there is any load figure); reading the session in server components (needs the cookie on cross-site navigations).
+**Trade-offs accepted:** Every storefront view costs an API round trip until plan 4's catalog cache. An unknown tour answers 200 with `noindex`, because the page is streamed behind a loading screen; an unknown business answers 404.
+**Revisit when:** the k6 run shows web or API time on storefront reads.
+
+## [2026-12-03] The pages' content policy is built per request with a nonce
+**Context:** Next puts inline scripts on its pages, and a business's brand colour has to reach the style sheet.
+**Choice:** `apps/web/proxy.ts` makes a nonce for each page request and `lib/csp.ts` allows scripts and style elements by it only. Style attributes are allowed (`style-src-attr 'unsafe-inline'`): Next and React set some, and they cannot run script. The brand colour is written only after it matches `#` and six hex digits.
+**Alternatives considered:** A fixed policy with hashes (Next's inline scripts change per page); `'unsafe-inline'` for scripts.
+**Trade-offs accepted:** No page can be prerendered or cached with its headers.
+**Revisit when:** public pages are to be cached.
+
+## [2026-12-03] The browser never turns a local time into an instant
+**Context:** A business's dates are reckoned in the API (see "A business's calendar is reckoned in the API").
+**Choice:** The web app formats instants into the business's zone with `Intl` and groups them by the date that gives. What a person types as a date and time goes to the API as typed: one date is a series from that day to that day. This narrows the sentence above that the browser does no date arithmetic across zones.
+**Alternatives considered:** `POST …/slots` with an instant (the browser would have to resolve the business's zone, clock changes included).
+**Trade-offs accepted:** A refused single date can only be reported as already there or passed.
+**Revisit when:** dates get anything a series cannot express.
+
+## [2026-12-03] What plan 4 and the deploy must allow for
+**Context:** Facts about the web app that rate limiting, caching and sizing depend on.
+**Choice:**
+- Public pages are read by the web container, so the API sees one address for all of them. Per-IP limits on public reads must allow for that, or the visitor's address must be passed on and trusted only from that container.
+- Once booking takes an idempotency key, the booking form must send one. Today, after a request whose outcome is unknown, it offers no second send for that time and asks the visitor to contact the business.
+- The end-to-end specs create several businesses and sign in many times from one address; limits must leave the CI stack job able to run them.
+- After 14 end-to-end journeys on the local stack (2026-12-03), memory was: web 94 of 512 MiB, API 278 of 320 MiB (almost all anonymous memory, no restart or OOM kill), Caddy 115 of 128 MiB. Measure the API and Caddy under the k6 run before deploying.
+**Alternatives considered:** none yet.
+**Trade-offs accepted:** none yet.
+**Revisit when:** plan 4 and the load test are done.
+
+## [2026-12-03] Open items after the web app
+Known limitations that are accepted for now.
+
+- The super admin has no screen to change the bootstrap password: the account page belongs to the dashboard. The API route works.
+- The dashboard shows and edits only the next 200 dates of a tour, and says so.
+- There is no way in the web app to erase a customer, change a business's time zone or currency, or reset a forgotten password.
+- Photos stay in Phase 2.
