@@ -1,4 +1,5 @@
 import {
+  availabilityQuerySchema,
   createBookingSchema,
   createInquirySchema,
   noQuerySchema,
@@ -34,6 +35,20 @@ export function storefrontRoutes(app: FastifyInstance, { prisma }: { prisma: Pri
     async (request) => {
       const { scope } = await resolveStorefront(prisma, request.params.tenantSlug);
       return createCatalog(prisma, scope).detail(request.params.packageSlug);
+    },
+  );
+
+  app.get<{
+    Params: z.infer<typeof publicPackageParamsSchema>;
+    Querystring: z.infer<typeof availabilityQuerySchema>;
+  }>(
+    '/t/:tenantSlug/packages/:packageSlug/availability',
+    { schema: { params: publicPackageParamsSchema, querystring: availabilityQuerySchema } },
+    async (request) => {
+      const { tenantSlug, packageSlug } = request.params;
+      const { scope, storefront } = await resolveStorefront(prisma, tenantSlug);
+      const catalog = createCatalog(prisma, scope);
+      return catalog.availability(packageSlug, storefront.timezone, request.query.month);
     },
   );
 

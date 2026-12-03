@@ -78,11 +78,33 @@ export class SlotRepository {
     });
   }
 
-  listForPackage(packageId: string, from: Date, limit: number) {
+  listForPackage(packageId: string, from: Date, limit: number, to?: Date) {
     return this.db.slot.findMany({
-      where: { tenantId: this.scope.tenantId, packageId, startsAt: { gte: from } },
+      where: { tenantId: this.scope.tenantId, packageId, startsAt: { gte: from, lt: to } },
       orderBy: { startsAt: 'asc' },
       take: limit,
+    });
+  }
+
+  // The first and the last of a package's dates still to come.
+  firstUpcoming(packageId: string, now: Date, { withPlaces }: { withPlaces: boolean }) {
+    const { tenantId } = this.scope;
+    return this.db.slot.findFirst({
+      where: {
+        tenantId,
+        packageId,
+        startsAt: { gt: now },
+        ...(withPlaces && { booked: { lt: this.db.slot.fields.capacity } }),
+      },
+      orderBy: { startsAt: 'asc' },
+    });
+  }
+
+  lastUpcoming(packageId: string, now: Date) {
+    const { tenantId } = this.scope;
+    return this.db.slot.findFirst({
+      where: { tenantId, packageId, startsAt: { gt: now } },
+      orderBy: { startsAt: 'desc' },
     });
   }
 
