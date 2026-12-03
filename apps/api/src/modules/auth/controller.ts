@@ -2,7 +2,7 @@ import { changePasswordSchema, loginSchema, noBodySchema } from '@booking/shared
 import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
 import type { Env } from '../../config/env.js';
-import { principalOf, requireAuth } from '../../plugins/auth.js';
+import { principalOf, requireAuth, sessionClaim } from '../../plugins/auth.js';
 import { cookieName } from '../../plugins/security.js';
 import { clearSessionCookies, setSessionCookies } from './cookies.js';
 import { authenticationRequired, type AuthService } from './service.js';
@@ -48,7 +48,8 @@ export function authRoutes(
 
   // Not guarded: signing out has to work after the access token has expired.
   app.post('/logout', { schema: { body: noBodySchema } }, async (request, reply) => {
-    await authService.logout(request.cookies[cookieName(env, 'refresh')]);
+    const refreshToken = request.cookies[cookieName(env, 'refresh')];
+    await authService.logout(refreshToken, await sessionClaim(request));
     clearSessionCookies(reply, env);
     return reply.code(204).send();
   });

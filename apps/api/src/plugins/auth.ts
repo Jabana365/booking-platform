@@ -12,6 +12,9 @@ export interface Principal {
   tenantId: string | null;
 }
 
+// Who an access token says it is, before the session is looked up.
+export type SessionClaim = Pick<Principal, 'userId' | 'sessionId'>;
+
 // What a tenant repository needs: whose rows it may touch.
 export interface TenantScope {
   readonly tenantId: string;
@@ -60,13 +63,18 @@ export async function registerAuth(
   app.decorateRequest('principal', null);
 }
 
+export async function sessionClaim(request: FastifyRequest): Promise<SessionClaim | null> {
+  // Some verification failures carry no status and would surface as 500. They all mean the same.
+  const claims = await request.jwtVerify<AccessClaims>().catch(() => null);
+  return claims && { userId: claims.sub, sessionId: claims.sid };
+}
+
 // Guards run in onRequest, before the body is read: a stranger is told nothing about what a route
 // expects.
 export async function requireAuth(request: FastifyRequest): Promise<void> {
-  // Some verification failures carry no status and would surface as 500. They all mean the same.
-  const claims = await request.jwtVerify<AccessClaims>().catch(() => null);
+  const claim = await sessionClaim(request);
   request.principal =
-    claims && (await request.server.authService.authenticate(claims.sub, claims.sid));
+    claim && (await request.server.authService.authenticate(claim.userId, claim.sessionId));
   principalOf(request);
 }
 

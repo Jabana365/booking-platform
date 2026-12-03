@@ -91,6 +91,14 @@ export function deleteRefreshTokensExpiredBefore(
   return db.refreshToken.deleteMany({ where: { userId, expiresAt: { lt: cutoff } } });
 }
 
+// Waits for any revocation of the family that is not committed yet.
+export function holdFamily(db: Prisma.TransactionClient, familyId: string) {
+  return db.refreshToken.updateMany({
+    where: { familyId, revokedAt: null },
+    data: { updatedAt: new Date() },
+  });
+}
+
 // Returns how many rows were still unrevoked.
 export async function revokeFamily(db: Prisma.TransactionClient, familyId: string): Promise<number> {
   const { count } = await db.refreshToken.updateMany({

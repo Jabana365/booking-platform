@@ -3,7 +3,7 @@ import type { changePasswordSchema, loginSchema, SessionUser } from '@booking/sh
 import type { z } from 'zod';
 import type { Env } from '../../config/env.js';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
-import type { Principal } from '../../plugins/auth.js';
+import type { Principal, SessionClaim } from '../../plugins/auth.js';
 import { writeAudit } from '../audit/repository.js';
 import type { SessionCookies } from './cookies.js';
 import { hashPassword, verifyPassword } from './password.js';
@@ -14,6 +14,7 @@ import {
   findAccountInSession,
   findRefreshToken,
   findTenantStatus,
+  holdFamily,
   markRotated,
   revokeFamily,
   revokeUserSessions,
@@ -112,6 +113,11 @@ export async function createAuthService(env: Env, prisma: PrismaClient) {
     return { userId, sessionId: familyId, refreshToken: token };
   }
 
+  async function liveSession({ userId, sessionId }: SessionClaim): Promise<SessionRef | null> {
+    const user = await findAccountInSession(prisma, userId, sessionId);
+    return user && { userId, familyId: sessionId, user };
+  }
+
   async function accountInSession(userId: string, sessionId: string): Promise<Account | null> {
     const account = await findAccountInSession(prisma, userId, sessionId);
     return account && mayUseAccount(account) ? account : null;
@@ -191,6 +197,10 @@ export async function createAuthService(env: Env, prisma: PrismaClient) {
       const passwordHash = await hashPassword(newPassword);
       const cookies = await prisma.$transaction(async (tx) => {
         await holdAccount(tx, account, authenticationRequired, { passwordHash });
+        // A logout or a reuse revocation writes no user row, so it is waited for here, and what it
+        // left is read in a statement of its own.
+        await holdFamily(tx, sessionId);
+        if (!(await findAccountInSession(tx, userId, sessionId))) throw authenticationRequired();
         await revokeUserSessions(tx, userId);
         const issued = await issueRefreshToken(tx, userId, randomUUID());
         await writeAudit(tx, {
@@ -217,11 +227,15 @@ export async function createAuthService(env: Env, prisma: PrismaClient) {
       return toSessionUser(account);
     },
 
-    async logout(refreshToken: string | undefined): Promise<void> {
-      if (refreshToken === undefined) return;
-      const token = await findRefreshToken(prisma, hashRefreshToken(refreshToken));
-      if (!token) return;
-      await prisma.$transaction((tx) => endSession(tx, 'auth.logout', token));
+    // The refresh token names the session. Without a usable one the access token does.
+    async logout(refreshToken: string | undefined, access: SessionClaim | null): Promise<void> {
+      const session =
+        (refreshToken === undefined
+          ? null
+          : await findRefreshToken(prisma, hashRefreshToken(refreshToken))) ??
+        (access && (await liveSession(access)));
+      if (!session) return;
+      await prisma.$transaction((tx) => endSession(tx, 'auth.logout', session));
     },
   };
 }
