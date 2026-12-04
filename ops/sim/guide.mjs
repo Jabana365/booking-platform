@@ -79,6 +79,8 @@ export const BLOCKS = {
     ],
   },
   forget: { on: 'server', section: '4.', containing: "SUPERADMIN_BOOTSTRAP_PASSWORD=/' .env", rules: [] },
+  raise: { on: 'server', section: '7.', containing: '--env-file ops/k6/limits.env', rules: [] },
+  lower: { on: 'server', section: '7.', containing: 'grep ^RATE_LIMIT', rules: [] },
 };
 
 export function fromGuide(markdown, name) {

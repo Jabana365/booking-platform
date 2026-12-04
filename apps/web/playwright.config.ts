@@ -11,6 +11,8 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost',
+    // For a stack with a certificate of its own, as the simulated server has.
+    ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS_ERRORS === 'true',
     // A browser already on the machine, where fetching Playwright's own is not wanted.
     ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },

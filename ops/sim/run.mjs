@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BLOCKS, forComputer, forServer, fromGuide } from './guide.mjs';
 
@@ -420,8 +420,69 @@ async function checkFromOutside() {
   );
 }
 
-const STEPS = { up, setup, down };
-const ALL = ['up', 'setup', 'down'];
+async function ready(seconds) {
+  const result = await until(seconds, async () => {
+    try {
+      const { status, body } = await site('/api/ready');
+      return { done: status === 200, out: `${status} ${body}` };
+    } catch (error) {
+      return { done: false, out: error.message };
+    }
+  });
+  return result.done ? '' : result.out;
+}
+
+// Guide section 7: one computer is one address, which the usual limits would refuse.
+async function withRaisedLimits(work) {
+  let result = await ssh('deploy', forServer(fromGuide(guide(), 'raise')));
+  const down = result.code === 0 ? await ready(120) : result.out;
+  check(down === '', 'section 7: the limits are raised and the API answers', down);
+  try {
+    await work();
+  } finally {
+    result = await inApp(forServer(fromGuide(guide(), 'lower')));
+    const usual = Object.fromEntries(
+      [...readFileSync(join(ROOT, '.env.example'), 'utf8').matchAll(/^(RATE_LIMIT_\w+)=(\d+)/gm)].map(([, name, value]) => [name, value]),
+    );
+    const now = Object.fromEntries([...result.out.matchAll(/^(RATE_LIMIT_\w+)=(\d*)/gm)].map(([, name, value]) => [name, value]));
+    check(
+      result.code === 0 && Object.keys(usual).length === 4 && Object.entries(usual).every(([name, value]) => now[name] === value),
+      'section 7: the usual limits are back',
+      result.out,
+    );
+    check((await ready(120)) === '', 'the API answers again');
+  }
+}
+
+// What the user's own computer runs in the repository, with this Node.
+const here = (command, args, env) =>
+  run(command, args, {
+    env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}`, ...env },
+    show: true,
+  });
+
+async function journeys() {
+  const { email, password } = admin();
+  await withRaisedLimits(async () => {
+    const { code, out } = await here('pnpm', ['--filter', 'web', 'e2e'], {
+      E2E_BASE_URL: SITE,
+      E2E_IGNORE_HTTPS_ERRORS: 'true',
+      NODE_EXTRA_CA_CERTS: ROOT_CERT,
+      SUPERADMIN_EMAIL: email,
+      SUPERADMIN_BOOTSTRAP_PASSWORD: password,
+      FORCE_COLOR: '0',
+    });
+    const passed = out.match(/^\s*(\d+) passed/m)?.[1];
+    check(
+      code === 0 && Number(passed) > 0 && !/^\s*\d+ (failed|flaky|skipped|did not run|interrupted)/m.test(out),
+      `every browser journey passes over https (${passed ?? 0} passed)`,
+      out,
+    );
+  });
+}
+
+const STEPS = { up, setup, journeys, down };
+const ALL = ['up', 'setup', 'journeys', 'down'];
 
 async function main(asked) {
   const wanted = asked.flatMap((name) => (name === 'all' ? ALL : [name]));
