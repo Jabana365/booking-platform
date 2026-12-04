@@ -88,10 +88,11 @@ A backup is encrypted for a public key before it leaves the server. The private 
 In the provider's control panel, make a private Spaces bucket, and two *limited access* keys for that
 bucket alone: one with Read/Write/Delete for the server, one with Read for your computer.
 
-**Your computer**, in a checkout of the repository:
+**Your computer**, in a checkout of the repository. Pasting this again keeps a key and settings that
+are already there:
 
 ```bash
-cat > .env.restore <<'EOF'
+[ -e .env.restore ] || cat > .env.restore <<'EOF'
 SITE_ADDRESS=http://localhost
 APP_ORIGIN=http://localhost
 POSTGRES_USER=restore
@@ -109,7 +110,8 @@ EOF
 chmod 600 .env.restore   # then fill in the bucket, and the key that can only read
 R() { docker compose -p booking-restore --env-file .env.restore "$@"; }
 R build backup
-(umask 077 && R run --rm --no-deps -T backup age-keygen > ~/booking-backup.key)
+[ -s ~/booking-backup.key ] ||
+  (umask 077 && R run --rm --no-deps -T backup age-keygen > ~/booking-backup.key)
 grep 'public key' ~/booking-backup.key   # this line, from "age1" on, goes to the server
 ```
 
@@ -154,11 +156,17 @@ In the editor, set `SUPERADMIN_EMAIL`, the backup settings (`SPACES_ENDPOINT`, `
 `SPACES_SECRET` of the key that can write, `BACKUP_SPACES_BUCKET`, `BACKUP_AGE_RECIPIENT`), and note
 the bootstrap password for the first sign-in. Leave `RESEND_API_KEY` and `EMAIL_FROM` empty for now.
 
+The commands are chained so that nothing runs after a failure: Compose would build an image that was
+not pulled, here on the server. If it stops before `images ok`, wait for the workflow, check
+`IMAGE_PREFIX`, `IMAGE_TAG` and that the packages can be read, and paste it again.
+
 ```bash
-docker compose --profile tools pull
-docker compose run --rm migrate
-docker compose run --rm seed
-docker compose up -d --wait --no-build
+docker compose --profile tools pull &&
+  docker compose --profile tools config --images | xargs docker image inspect --format ok > /dev/null &&
+  echo 'images ok' &&
+  docker compose run --rm migrate &&
+  docker compose run --rm seed &&
+  docker compose up -d --wait --no-build
 
 docker compose ps
 curl -fsS https://example.com/api/ready
@@ -180,18 +188,10 @@ sed -i 's/^SUPERADMIN_BOOTSTRAP_PASSWORD=.*/SUPERADMIN_BOOTSTRAP_PASSWORD=/' .en
 cd /opt/booking-platform && docker compose run --rm backup   # prints: backup ok <name> <bytes>
 ```
 
-Then one every night at 03:15 server time, with `crontab -e`:
+### Prove that it restores
 
-```
-15 3 * * * cd /opt/booking-platform && docker compose run --rm -T backup >> /home/deploy/backup.log 2>&1
-```
-
-A run that fails writes `backup failed:` and why to that log, and deletes nothing. A run that
-succeeds deletes backups older than `BACKUP_RETENTION_DAYS` (14). So the data of a customer who is
-erased stays in backups for up to 14 days, and in the provider's server backups for as long as
-those are kept.
-
-### Once a month: prove that a backup restores
+Do this now, and then once a month. A wrong public key on the server shows nowhere else: every backup
+would report success and none could be read.
 
 **Your computer**, in the checkout. It restores the newest backup into a throwaway database here,
 prints the rows in each table and drops it again:
@@ -202,6 +202,19 @@ R build backup
 R run --rm -v "$HOME/booking-backup.key:/key:ro" backup restore-check.sh latest
 R down -v
 ```
+
+### Every night
+
+**Server:** one at 03:15 server time, with `crontab -e`:
+
+```
+15 3 * * * cd /opt/booking-platform && docker compose run --rm -T backup >> /home/deploy/backup.log 2>&1
+```
+
+A run that fails writes `backup failed:` and why to that log, and deletes nothing. A run that
+succeeds deletes backups older than `BACKUP_RETENTION_DAYS` (14). So the data of a customer who is
+erased stays in backups for up to 14 days, and in the provider's server backups for as long as
+those are kept.
 
 ### Restoring for real
 
@@ -251,20 +264,30 @@ docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" before_restore'
 
 **Your computer:** tag and push `release-2`, and wait for the workflow.
 
-**Server**, as `deploy`:
+**Server**, as `deploy`. First look at what the release brings:
 
 ```bash
 cd /opt/booking-platform
-docker compose run --rm backup
 git fetch --tags
 git diff --stat release-1 release-2 -- apps/api/prisma/migrations   # anything listed: it migrates
-git checkout release-2
-sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=release-2/' .env
-docker compose --profile tools pull
-docker compose run --rm migrate   # only if it migrates
-docker compose up -d --wait --no-build
-curl -fsS https://example.com/api/ready
 ```
+
+Then release it. Nothing runs after a step that fails:
+
+```bash
+docker compose run --rm backup &&
+  git checkout release-2 &&
+  sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=release-2/' .env &&
+  docker compose --profile tools pull &&
+  docker compose --profile tools config --images | xargs docker image inspect --format ok > /dev/null &&
+  echo 'images ok' &&
+  docker compose run --rm migrate &&
+  docker compose up -d --wait --no-build &&
+  curl -fsS https://example.com/api/ready
+```
+
+`migrate` changes nothing when the release brings no migration. If it stopped before `images ok`, the
+old release is still running: go back (below), so that tonight's backup finds its image.
 
 Compose replaces only the containers whose image or settings changed. Requests fail for the few
 seconds the API takes to start again.

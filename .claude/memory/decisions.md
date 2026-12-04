@@ -524,3 +524,13 @@ All five together peaked at 166% of the 200% there were. Postgres held at most 1
 **Alternatives considered:** Building on the server (memory); copying images over SSH (no record of what runs); unencrypted backups or server-side encryption (the storage keys would be enough to read them); restoring over the live database (nothing left if it fails half way).
 **Trade-offs accepted:** A lost private key loses every backup. Nothing alerts anyone when a backup fails. An erased customer stays in backups for up to 14 days.
 **Revisit when:** a second server, or a recovery point shorter than a day, is wanted.
+
+## [2026-12-04] Open items after operations
+Known limitations that are accepted for now.
+
+- The API, the backup and the restore check all use the Postgres superuser. Give the application and the backup roles of their own (`pg_read_all_data` for the backup) before real customers.
+- A backup carries no proof of who made it, and the server's storage key can replace or delete every backup. After a break-in, restore only a backup that can be vouched for; the provider's server backups are the other copy. Versioning on the bucket would keep replaced ones.
+- A rollback is safe only after migrations that add tables, nullable or defaulted columns, or indexes. A restore loses every booking made after its backup.
+- A real restore that fails leaves the site stopped and a `restored` database behind; the guide does not say how to clear it.
+- After an API restart one mail may be sent before Resend's last "busy" answer has run out.
+- Nothing alerts anyone when a backup or the site fails.
