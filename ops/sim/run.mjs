@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { arch, cpus, release as kernel, totalmem, type } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BLOCKS, forComputer, forServer, fromGuide, replace } from './guide.mjs';
@@ -19,6 +20,7 @@ const CHECKOUT = join(STATE, 'checkout');
 const KEY = join(STATE, 'booking-backup.key');
 const ROOT_CERT = join(STATE, 'root.crt');
 const ADMIN = join(STATE, 'admin');
+const RESULTS = join(STATE, 'results.json');
 const PROJECT = 'booking-sim';
 const SITE = 'https://localhost';
 // Where the server finds the stand-ins.
@@ -56,6 +58,14 @@ async function must(command, args, options) {
     throw new Error(`${command} ${args.join(' ')} ended with ${result.code}\n${tail(result.out)}`);
   }
   return result.out;
+}
+
+const results = () => (existsSync(RESULTS) ? JSON.parse(readFileSync(RESULTS, 'utf8')) : {});
+
+// Every figure a run measures, so that nothing written about it comes from memory.
+function record(figures) {
+  mkdirSync(STATE, { recursive: true, mode: 0o700 });
+  writeFileSync(RESULTS, `${JSON.stringify({ ...results(), ...figures }, null, 2)}\n`);
 }
 
 export function check(ok, what, detail = '') {
@@ -117,6 +127,7 @@ async function until(seconds, probe) {
 
 async function up() {
   ensureState();
+  rmSync(RESULTS, { force: true });
   const before = new Set(await volumes());
   const key = join(STATE, 'id_ed25519');
   if (!existsSync(key)) await must('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', PROJECT, '-f', key]);
@@ -194,16 +205,27 @@ const inApp = (script) => ssh('deploy', `cd ${APP}\n${script}`);
 const exported = (values) =>
   Object.entries(values).map(([name, value]) => `export ${name}='${value}'\n`).join('');
 
+async function thisComputer() {
+  const docker = await must('docker', ['info', '--format', '{{.ServerVersion}}, {{.NCPU}} processors and {{.MemTotal}} bytes for Docker']);
+  return {
+    processor: `${cpus()[0].model}, ${cpus().length} cores, ${Math.round(totalmem() / 2 ** 30)} GB`,
+    system: `${type()} ${kernel()} ${arch()}`,
+    docker: docker.trim(),
+    server: 'a container held to 2 of those processors and 4 GB',
+  };
+}
+
 const storeKeys = () =>
   Object.fromEntries(
     readFileSync(join(STATE, 'compose.env'), 'utf8').trim().split('\n').map((line) => line.split('=')),
   );
 
 // The guide's blocks for the user's own computer run in a copy of the repository.
-function computer(script, env = {}) {
+function computer(script, env = {}, input = '') {
   return run('bash', ['-eo', 'pipefail', '-c', `exec 2>&1\n${forComputer(script)}`], {
     cwd: CHECKOUT,
     env: { ...process.env, ...env },
+    input,
   });
 }
 
@@ -314,6 +336,7 @@ async function setup() {
   printDifferences();
   const head = await freshCheckout();
   console.log(`building release-1 from ${head}`);
+  record({ date: new Date().toISOString(), commit: head, computer: await thisComputer() });
   await release('release-1');
   await sendRepository();
 
@@ -482,6 +505,7 @@ async function journeys() {
       `every browser journey passes over https (${passed ?? 0} passed)`,
       out,
     );
+    record({ journeys: { passed: Number(passed ?? 0) } });
   });
 }
 
@@ -560,6 +584,7 @@ async function oneBackup() {
   const result = await ssh('deploy', forServer(of('backup')));
   const name = result.out.match(/^backup ok (booking-\w+\.dump\.age) \d+/m)?.[1];
   check(result.code === 0 && Boolean(name), 'section 5: one backup is made', result.out);
+  record({ backup: { bytes: Number(result.out.match(/^backup ok \S+ (\d+)/m)?.[1] ?? 0) } });
   return name;
 }
 
@@ -658,7 +683,10 @@ async function releases() {
   );
   started = Date.now();
   result = await inApp(forServer(of('back')));
-  check(result.code === 0 && (await ready(120)) === '', `section 6: going back brings the site up (${Math.round((Date.now() - started) / 1000)} s)`, result.out);
+  const answered = result.code === 0 && (await ready(120)) === '';
+  const back = Math.round((Date.now() - started) / 1000);
+  check(answered, `section 6: going back brings the site up (${back} s)`, result.out);
+  record({ rollback: { givenUpAfterSeconds: took, backAfterSeconds: back } });
   await running('release-1', 'release-1 is running again');
   await unchanged('going back left every row as it was');
 
@@ -691,7 +719,9 @@ async function drills() {
   const began = Date.now();
   await must('docker', compose('restart', 'server'));
   const down = await ready(180);
-  check(down === '', `the server is restarted and the site comes back with no command run on it (${Math.round((Date.now() - began) / 1000)} s, the restart included)`, down);
+  const away = Math.round((Date.now() - began) / 1000);
+  check(down === '', `the server is restarted and the site comes back with no command run on it (${away} s, the restart included)`, down);
+  record({ serverRestart: { readyAfterSeconds: away } });
   let result = await ssh('root', "docker inspect -f '{{.State.StartedAt}}' booking-caddy-1");
   const again = await serverStarted();
   check(again > first && Date.parse(result.out.trim()) > again, 'both the server and the application in it were started anew', result.out);
@@ -717,12 +747,115 @@ async function drills() {
   await holds('after Postgres restarted');
 }
 
-const STEPS = { up, setup, journeys, backups, releases, drills, down };
-const ALL = ['up', 'setup', 'journeys', 'backups', 'releases', 'drills', 'down'];
+// What the server's two processors and its memory do meanwhile.
+function sampling(container) {
+  const samples = [];
+  let on = true;
+  let last = Date.now();
+  let longest = 0;
+  const done = (async () => {
+    while (on) {
+      const { out } = await run('docker', ['stats', '--no-stream', '--format', '{{.CPUPerc}} {{.MemUsage}}', container]);
+      const found = out.match(/([\d.]+)% ([\d.]+)(MiB|GiB)/);
+      if (found) samples.push({ cpu: Number(found[1]), mib: Number(found[2]) * (found[3] === 'GiB' ? 1024 : 1) });
+      // The reading itself takes a second or two.
+      await sleep(3500);
+      longest = Math.max(longest, Date.now() - last);
+      last = Date.now();
+    }
+  })();
+  return async () => {
+    on = false;
+    await done;
+    return { samples, longestPause: Math.round(longest / 1000) };
+  };
+}
+
+// The newest summary the load test wrote, in the copy of the repository it ran in.
+function summary() {
+  const folder = join(CHECKOUT, 'ops/k6/results');
+  const newest = readdirSync(folder).filter((name) => name.endsWith('.json')).sort().at(-1);
+  const { metrics, state } = JSON.parse(readFileSync(join(folder, newest), 'utf8'));
+  const times = (kind) => {
+    const values = metrics[`http_req_duration{kind:${kind}}`]?.values;
+    return values && { p95ms: Math.round(values['p(95)']), p99ms: Math.round(values['p(99)']) };
+  };
+  return {
+    seconds: Math.round(state.testRunDurationMs / 1000),
+    requests: metrics.http_reqs.values.count,
+    perSecond: Number(metrics.http_reqs.values.rate.toFixed(1)),
+    failedRate: metrics.http_req_failed.values.rate,
+    checkRate: metrics.checks.values.rate,
+    reads: times('read'),
+    writes: times('write'),
+    dashboard: times('dashboard'),
+    rushBooked: metrics.rush_booked?.values.count ?? 0,
+    rushGaveUp: metrics.rush_gave_up?.values.count ?? 0,
+  };
+}
+
+const containers = async () =>
+  (await inApp("docker inspect -f '{{.Name}} started {{.State.StartedAt}}, restarts {{.RestartCount}}, out of memory {{.State.OOMKilled}}' $(docker compose ps -q) | sort")).out.trim();
+const killedForMemory = async () => (await ssh('root', "sed -n 's/^oom_kill //p' /sys/fs/cgroup/memory.events")).out.trim();
+
+async function load() {
+  const { email, password } = admin();
+  const settings = { users: process.env.VUS ?? '1000', ramp: process.env.RAMP ?? '2m', hold: process.env.HOLD ?? '5m' };
+  let passed = false;
+  await withRaisedLimits(async () => {
+    const before = await containers();
+    const stop = sampling(`${PROJECT}-server-1`);
+    console.log(`k6: ${settings.users} users, ${settings.ramp} up and ${settings.hold} held`);
+    const result = await computer(of('k6'), {}, `${email}\n${password}\n`);
+    const { samples, longestPause } = await stop();
+    console.log(result.out.split('\n').filter((line) => /^(requests: |ok {2}|FAIL )|rush date/.test(line)).join('\n'));
+    const met = check(result.code === 0, 'section 7: every threshold of the load test is met', result.out);
+    // A computer that slept stops the users and the clock alike, and the figures mean nothing.
+    const awake = check(longestPause < 30, 'the computer stayed awake through the load test', `nothing was seen for ${longestPause} s`);
+    passed = met && awake;
+    const after = await containers();
+    const killed = await killedForMemory();
+    check(
+      after === before && !after.includes('out of memory true') && killed === '0',
+      'no container on the server restarted or was killed for memory under load',
+      `${before}\n${after}\nkilled for memory: ${killed}`,
+    );
+    const busy = samples.map(({ cpu }) => cpu).sort((a, b) => a - b);
+    record({
+      load: { ...settings, ...summary() },
+      serverUnderLoad: {
+        samples: samples.length,
+        processorPercentOf200: { median: busy[Math.floor(busy.length / 2)], peak: busy.at(-1) },
+        peakMemoryMiB: Math.round(Math.max(...samples.map(({ mib }) => mib))),
+      },
+    });
+  });
+  if (!passed) return;
+
+  let result = await inApp(forServer(of('names')));
+  const slugs = result.out.trim().split('\n').filter(Boolean);
+  if (!check(result.code === 0 && slugs.length > 0 && slugs.every((slug) => slug.startsWith('load-')), "section 7: every business is one of the load test's", result.out)) return;
+  result = await destroy('deploy', `cd ${APP}\n${forServer(of('wipe'))}`);
+  check(result.code === 0, "section 7: the test's data is wiped and the site started again", result.out);
+  check((await ready(120)) === '', 'the site is ready after the wipe');
+  await firstSignIn(email);
+  result = await inApp(forServer(of('forget')));
+  check(result.code === 0, 'section 4: the bootstrap password is emptied again', result.out);
+  result = await inApp(`docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select (select count(*) from \\"User\\"), (select count(*) from \\"Tenant\\")"'`);
+  check(result.out.trim() === '1|0', 'after the wipe there is one user and no business', result.out);
+}
+
+const STEPS = { up, setup, load, journeys, backups, releases, drills, down };
+// The load test comes first: its wipe is only allowed while every business is one of its own.
+const ALL = ['up', 'setup', 'load', 'journeys', 'backups', 'releases', 'drills', 'down'];
 
 async function main(asked) {
   const wanted = asked.flatMap((name) => (name === 'all' ? ALL : [name]));
   const unknown = wanted.filter((name) => !Object.hasOwn(STEPS, name));
+  // Keeps an idle Mac awake until this run ends. Nothing keeps it awake with the lid closed.
+  if (process.platform === 'darwin') {
+    spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => {}).unref();
+  }
   if (wanted.length === 0 || unknown.length > 0) {
     console.error(`Name the steps to run, of: ${Object.keys(STEPS).join(', ')}, all`);
     process.exit(2);
@@ -743,6 +876,7 @@ async function main(asked) {
   }
 
   const notRun = wanted.length - ran;
+  if (existsSync(RESULTS)) record({ outcome: { steps: wanted, ...totals, notRun } });
   console.log(`\n${totals.checks} checks, ${totals.failed} failed, ${notRun} steps not run`);
   if (totals.failed > 0) console.log('The server is left as it is. `node ops/sim/run.mjs down` removes it.');
   process.exitCode = totals.failed > 0 || notRun > 0 ? 1 : 0;

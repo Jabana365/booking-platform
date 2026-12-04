@@ -99,3 +99,11 @@ test('has the commands of sections 5 and 6, with only the name of a backup left 
   // What the guide deletes on the computer goes with the project of the simulation.
   assert.match(of('check'), /-p booking-sim-restore[\s\S]*R down -v/);
 });
+
+test('runs the load test and the wipe of section 7, with the private certificate accepted', () => {
+  const guide = readFileSync(join(import.meta.dirname, '../../docs/DEPLOY.md'), 'utf8');
+  assert.match(fromGuide(guide, 'k6'), /k6 run --insecure-skip-tls-verify ops\/k6\/booking-1000\.js/);
+  assert.match(fromGuide(guide, 'k6'), /BASE_URL=https:\/\/localhost /);
+  assert.match(fromGuide(guide, 'names'), /from \\"Tenant\\"/);
+  assert.match(fromGuide(guide, 'wipe'), /docker volume rm booking_pgdata\nsed -i /);
+});

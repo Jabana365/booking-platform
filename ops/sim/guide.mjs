@@ -92,6 +92,24 @@ export const BLOCKS = {
   look: { on: 'server', section: '6.', containing: 'git diff --stat release-1 release-2', rules: [] },
   later: { on: 'server', section: '6.', containing: 'git checkout release-2 &&', rules: [OWN_AUTHORITY, DOMAIN] },
   back: { on: 'server', section: '6.', containing: "IMAGE_TAG=release-1/' .env", rules: [] },
+  k6: {
+    on: 'computer',
+    section: '7.',
+    containing: 'k6 run ops/k6/booking-1000.js',
+    rules: [DOMAIN, ['k6 run ', 'k6 run --insecure-skip-tls-verify ']],
+  },
+  names: { on: 'server', section: '7.', containing: 'select slug from', rules: [] },
+  wipe: {
+    on: 'server',
+    section: '7.',
+    containing: 'docker volume rm booking_pgdata',
+    rules: [
+      [
+        'nano .env   # set SUPERADMIN_BOOTSTRAP_PASSWORD again',
+        'sed -i "s|^SUPERADMIN_BOOTSTRAP_PASSWORD=.*|SUPERADMIN_BOOTSTRAP_PASSWORD=$(openssl rand -base64 24)|" .env',
+      ],
+    ],
+  },
   raise: { on: 'server', section: '7.', containing: '--env-file ops/k6/limits.env', rules: [] },
   lower: { on: 'server', section: '7.', containing: 'grep ^RATE_LIMIT', rules: [] },
 };
