@@ -157,3 +157,9 @@
 **Root cause:** The fast path asked only whether the connection was ready. A frozen process keeps it ready, so every command waited out `commandTimeout`.
 **Fix:** `socketTimeout` in `apps/api/src/plugins/redis.ts`, shorter than `commandTimeout`: at the same length the command gave up first and the next one still found the connection ready.
 **Prevention:** Test a dependency that is silent, not only one that is gone (`apps/api/test/redis.test.ts`; `docker compose pause`).
+
+## [2026-12-04] rclone tried to create the bucket on every upload
+**Symptom:** None locally: the backup check used a directory as the store. With a key limited to one bucket, as the deploy guide asks, every upload would have been refused.
+**Root cause:** rclone's S3 backend creates the bucket before uploading unless told not to.
+**Fix:** `RCLONE_CONFIG_SPACES_NO_CHECK_BUCKET` on the `backup` service.
+**Prevention:** `ops/test-backup.sh` also backs up through the server's own settings to an S3 store (`rclone serve s3`) and looks at the requests sent.

@@ -92,6 +92,22 @@ refused 'backup failed: BACKUP_RETENTION_DAYS' run -e BACKUP_RETENTION_DAYS=0 ba
 exists "$old" || fail "a failed run deleted an old backup"
 ok "a run that fails says so and deletes nothing"
 
+# The settings a server uses, against an S3 store on the container's own loopback. A key limited to
+# one bucket may not create buckets, so no run may try to.
+sent=$(run -e BACKUP_REMOTE= -e BACKUP_SPACES_BUCKET=example -e RCLONE_DUMP=headers \
+  -e RCLONE_CONFIG_SPACES_ENDPOINT=http://127.0.0.1:9000 -e RCLONE_CONFIG_SPACES_ACCESS_KEY_ID=example \
+  -e "RCLONE_CONFIG_SPACES_SECRET_ACCESS_KEY=$wrong" backup bash -c '
+    mkdir -p /tmp/s3/example
+    RCLONE_DUMP= rclone serve s3 /tmp/s3 --addr 127.0.0.1:9000 \
+      --auth-key "example,$RCLONE_CONFIG_SPACES_SECRET_ACCESS_KEY" >/dev/null 2>&1 &
+    for _ in $(seq 100); do nc -z 127.0.0.1 9000 && break; sleep 0.1; done
+    backup-pg.sh' 2>&1) || { echo "$sent" >>"$seen"; fail "a backup to an S3 store failed"; }
+echo "$sent" >>"$seen"
+grep -q '^backup ok ' <<<"$sent" || fail "a backup to an S3 store did not report success"
+grep -qE ' PUT /example/pg/booking-' <<<"$sent" || fail "no upload was seen"
+if grep -qE ' PUT /example/?(\?[^ ]*)? HTTP' <<<"$sent"; then fail "the backup tried to create the bucket"; fi
+ok "stores a backup in an S3 store without trying to create the bucket"
+
 before=$(live)
 restored=$(run -v "$keys/key:/key:ro" backup restore-check.sh latest 2>>"$seen") || fail "the restore failed"
 echo "$restored" >>"$seen"
