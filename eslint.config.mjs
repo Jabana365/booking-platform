@@ -19,6 +19,11 @@ export default defineConfig(
     files: ['ops/k6/**/*.js'],
     languageOptions: { globals: { __ENV: 'readonly', console: 'readonly', crypto: 'readonly' } },
   },
+  // Run by Node itself, on the computer that plays the user.
+  {
+    files: ['ops/sim/**/*.mjs'],
+    languageOptions: { globals: { console: 'readonly', process: 'readonly' } },
+  },
   // Composed by hand: eslint-config-next pulls in eslint-plugin-react, which does not support ESLint 10.
   {
     files: ['apps/web/**/*.{ts,tsx}'],

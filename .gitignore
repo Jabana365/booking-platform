@@ -26,6 +26,9 @@ uploads/
 *.pem
 *.key
 
+# the simulated server's keys and results
+ops/sim/.state/
+
 # k6 / test output
 ops/k6/results/*
 # k6 writes its results there but does not make the directory.
