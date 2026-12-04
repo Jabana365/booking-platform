@@ -1,0 +1,16 @@
+.git
+.claude
+.superpowers
+# keys of the simulated server
+ops/sim/.state
+.env
+.env.*
+**/node_modules
+**/dist
+**/.next
+**/src/generated
+**/next-env.d.ts
+**/*.tsbuildinfo
+**/*.log
+coverage
+docs

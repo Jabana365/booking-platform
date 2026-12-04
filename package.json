@@ -1,0 +1,25 @@
+{
+  "name": "booking-platform",
+  "private": true,
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @booking/shared build && pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "test": "pnpm --filter @booking/shared build && pnpm -r test",
+    "typecheck": "pnpm --filter @booking/shared build && pnpm -r typecheck",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@next/eslint-plugin-next": "16.4.6",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

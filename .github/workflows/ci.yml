@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # Reads the pnpm version from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: docker compose -f docker-compose.test.yml up -d --wait
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm audit --prod --audit-level=high
+
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Write a throwaway env file
+        run: |
+          cat > .env <<'EOF'
+          SITE_ADDRESS=http://localhost
+          POSTGRES_USER=ci
+          POSTGRES_PASSWORD=ci
+          POSTGRES_DB=ci
+          DATABASE_URL=postgresql://ci:ci@db:5432/ci
+          REDIS_URL=redis://redis:6379
+          APP_ORIGIN=http://localhost
+          JWT_ACCESS_SECRET=ci-throwaway-jwt-value-not-used-anywhere
+          COOKIE_SECRET=ci-throwaway-cookie-value-not-used-anywhere
+          SUPERADMIN_EMAIL=ci-admin@example.com
+          SUPERADMIN_BOOTSTRAP_PASSWORD=ci-throwaway-bootstrap-value-not-used-anywhere
+          # The journeys sign in and book far faster than a person, all from one address.
+          RATE_LIMIT_IP_PER_MIN=10000
+          RATE_LIMIT_AUTH_PER_MIN=1000
+          RATE_LIMIT_BOOKING_PER_MIN=1000
+          EOF
+      - run: docker compose --profile tools build
+      - run: docker compose run --rm migrate
+      # Also the proof that the native Argon2 module loads in the runtime image.
+      - run: docker compose run --rm seed
+      # Building is not enough: the runtime images must also start and reach their dependencies.
+      - run: docker compose up -d --wait
+      - run: curl --fail --silent --show-error --retry 5 --retry-all-errors http://localhost/api/ready
+      - run: curl --fail --silent --show-error --output /dev/null http://localhost/
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "web..."
+      - run: pnpm --filter web exec playwright install --with-deps chromium
+      - name: Walk the journeys against the running stack
+        run: |
+          set -a && . ./.env && set +a
+          pnpm --filter web e2e
+      - name: Back the database up and prove it restores
+        run: ops/test-backup.sh
+      # A few users for a few seconds: that the test still fits the application, and nothing about
+      # speed, which a shared machine cannot say.
+      - name: Smoke the load test
+        run: |
+          set -a && . ./.env && set +a
+          docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo \
+            -e BASE_URL=http://localhost -e SUPERADMIN_EMAIL -e SUPERADMIN_BOOTSTRAP_PASSWORD \
+            -e VUS=2 -e RAMP=5s -e HOLD=20s -e ENFORCE_P95=false \
+            grafana/k6:2.4.0 run ops/k6/booking-1000.js
+      - if: failure()
+        run: docker compose logs

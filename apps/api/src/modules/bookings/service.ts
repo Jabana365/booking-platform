@@ -1,0 +1,274 @@
+import type {
+  BookingConfirmationDto,
+  BookingCountsDto,
+  BookingDto,
+  BookingStatus,
+  createBookingSchema,
+  listBookingsQuerySchema,
+  searchBookingsSchema,
+  updateBookingStatusSchema,
+} from '@booking/shared';
+import type { z } from 'zod';
+import type { PrismaClient } from '../../generated/prisma/client.js';
+import type { TenantContext, TenantScope } from '../../plugins/auth.js';
+import { writeAudit } from '../audit/repository.js';
+import { OutboxRepository } from '../email/repository.js';
+import {
+  bookingCancelled,
+  bookingConfirmed,
+  bookingForBusiness,
+  bookingReceived,
+} from '../email/templates.js';
+import { inTurn, LostRace, retryOnLostRace } from '../slots/race.js';
+import { SlotRepository } from '../slots/repository.js';
+import { slotNotFound } from '../slots/service.js';
+import { isDuplicate } from '../tenants/repository.js';
+import { newReference } from './reference.js';
+import { BookingRepository, type BookingRecord } from './repository.js';
+
+// CANCELLED and COMPLETED are final.
+const MOVES: Record<BookingStatus, readonly BookingStatus[]> = {
+  PENDING: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['CANCELLED', 'COMPLETED'],
+  CANCELLED: [],
+  COMPLETED: [],
+};
+
+const failure = (statusCode: number, message: string) =>
+  Object.assign(new Error(message), { statusCode });
+const noPlaces = () => failure(409, 'Not enough places left');
+const bookingNotFound = () => failure(404, 'Booking not found');
+export const sentOtherwise = () =>
+  failure(422, 'This request was already sent with different details');
+
+export function toBookingDto({ slot, ...booking }: BookingRecord): BookingDto {
+  return {
+    id: booking.id,
+    reference: booking.reference,
+    status: booking.status,
+    partySize: booking.partySize,
+    totalCents: booking.totalCents,
+    currency: booking.currency,
+    customerName: booking.customerName,
+    customerEmail: booking.customerEmail,
+    customerPhone: booking.customerPhone,
+    notes: booking.notes,
+    createdAt: booking.createdAt.toISOString(),
+    slot: {
+      id: slot.id,
+      startsAt: slot.startsAt.toISOString(),
+      packageId: slot.packageId,
+      packageTitle: slot.package.title,
+    },
+  };
+}
+
+// What the visitor is told about a booking, now and whenever the same request is sent again.
+function toConfirmation(
+  booking: Pick<BookingRecord, 'reference' | 'status' | 'partySize' | 'totalCents' | 'currency'>,
+  slot: { startsAt: Date; package: { title: string } },
+): BookingConfirmationDto {
+  const { reference, status, partySize, totalCents, currency } = booking;
+  const startsAt = slot.startsAt.toISOString();
+  return {
+    reference,
+    status,
+    packageTitle: slot.package.title,
+    startsAt,
+    partySize,
+    totalCents,
+    currency,
+  };
+}
+
+// What a visitor typed or chose, compared with what is stored. A field left out is stored as null.
+function sameRequest(
+  stored: BookingRecord,
+  sent: z.infer<typeof createBookingSchema>,
+): boolean {
+  return (
+    stored.slotId === sent.slotId &&
+    stored.partySize === sent.partySize &&
+    stored.customerName === sent.customerName &&
+    stored.customerEmail === sent.customerEmail &&
+    stored.customerPhone === (sent.customerPhone ?? null) &&
+    stored.notes === (sent.notes ?? null)
+  );
+}
+
+// What a mail says about a booking.
+function toBooked(
+  booking: Pick<BookingRecord, 'reference' | 'partySize' | 'totalCents' | 'currency'>,
+  slot: { startsAt: Date; package: { title: string } },
+) {
+  const { reference, partySize, totalCents, currency } = booking;
+  const { startsAt, package: tour } = slot;
+  return { reference, packageTitle: tour.title, startsAt, partySize, totalCents, currency };
+}
+
+// What a visitor does: no user is behind it, and the price is whatever the package costs now.
+// With a key, the same request sent again is answered like the first and writes nothing.
+export async function createBooking(
+  prisma: PrismaClient,
+  scope: TenantScope,
+  // The business's currency, and the origin its dashboard is reached at.
+  { currency, origin }: { currency: string; origin: string },
+  input: z.infer<typeof createBookingSchema>,
+  key?: string,
+): Promise<BookingConfirmationDto> {
+  const { slotId, partySize, ...customer } = input;
+  const attempt = () =>
+    prisma.$transaction(async (tx) => {
+      const slots = new SlotRepository(tx, scope);
+      const bookings = new BookingRepository(tx, scope);
+      const slot = await slots.findBookable(slotId, new Date());
+      // Looked up after the slot: a first send that filled it is then seen here as well. And
+      // before the slot is judged, which may have filled or passed since that first send.
+      const first = key === undefined ? null : await bookings.findByKey(key);
+      if (first) {
+        if (!sameRequest(first, input)) throw sentOtherwise();
+        return toConfirmation(first, first.slot);
+      }
+      if (!slot) throw slotNotFound();
+      if (slot.capacity - slot.booked < partySize) throw noPlaces();
+      if (!(await slots.adjustBooked(slot, partySize))) throw new LostRace();
+      const booking = await bookings.create({
+        ...customer,
+        slotId,
+        partySize,
+        reference: newReference(),
+        totalCents: slot.package.priceCents * partySize,
+        currency,
+        idempotencyKey: key,
+      });
+      await writeAudit(tx, {
+        tenantId: scope.tenantId,
+        actorUserId: null,
+        action: 'booking.created',
+        entityType: 'Booking',
+        entityId: booking.id,
+        metadata: { slotId, partySize },
+      });
+      // Written here, so that there is mail for every booking and for no other.
+      const outbox = new OutboxRepository(tx, scope);
+      const business = await outbox.business();
+      const booked = toBooked(booking, slot);
+      await outbox.add(bookingReceived(business, booked, customer.customerEmail));
+      const asked = {
+        name: customer.customerName,
+        email: customer.customerEmail,
+        phone: customer.customerPhone ?? null,
+        notes: customer.notes ?? null,
+      };
+      const link = `${origin}/dashboard/bookings?booking=${booking.id}`;
+      await outbox.add(bookingForBusiness(business, booked, asked, link));
+      return toConfirmation(booking, slot);
+    });
+
+  return inTurn(slotId, () =>
+    retryOnLostRace(() =>
+      attempt().catch((error: unknown) => {
+        // Either its random reference is taken, and another is drawn, or its key is: then the
+        // first send has been written meanwhile and the next attempt finds it.
+        throw isDuplicate(error) ? new LostRace() : error;
+      }),
+    ),
+  );
+}
+
+// What a member of the business does with its bookings.
+export function createBookingService(prisma: PrismaClient, context: TenantContext) {
+  const repository = new BookingRepository(prisma, context);
+
+  // One page of the list, newest first, narrowed by whatever is asked for.
+  async function page(
+    filter: Omit<Parameters<BookingRepository['list']>[0], 'after' | 'take'>,
+    cursor: string | undefined,
+    limit: number,
+  ) {
+    // Looked up within the tenant, so that another tenant's id says nothing about its rows.
+    const after = cursor === undefined ? undefined : await repository.findPosition(cursor);
+    if (after === null) throw failure(400, 'Unknown cursor');
+    // One row more than asked for shows whether there is a next page.
+    const rows = await repository.list({ ...filter, after, take: limit + 1 });
+    const bookings = rows.slice(0, limit).map(toBookingDto);
+    return { bookings, nextCursor: rows.length > limit ? (bookings.at(-1)?.id ?? null) : null };
+  }
+
+  return {
+    // What waits for the business: requests to answer, and tours that are over to tick off.
+    async counts(): Promise<BookingCountsDto> {
+      const [pending, toComplete] = await Promise.all([
+        repository.count('PENDING'),
+        repository.count('CONFIRMED', new Date()),
+      ]);
+      return { pending, toComplete };
+    },
+
+    list({ status, started, cursor, limit }: z.infer<typeof listBookingsQuerySchema>) {
+      const startedBy = started === undefined ? undefined : new Date();
+      return page({ status, startedBy }, cursor, limit);
+    },
+
+    search({ q, cursor, limit }: z.infer<typeof searchBookingsSchema>) {
+      return page({ text: q }, cursor, limit);
+    },
+
+    async get(id: string): Promise<BookingDto> {
+      const found = await repository.find(id);
+      if (!found) throw bookingNotFound();
+      return toBookingDto(found);
+    },
+
+    async setStatus(
+      id: string,
+      to: z.infer<typeof updateBookingStatusSchema>['status'],
+    ): Promise<BookingDto> {
+      const change = () =>
+        retryOnLostRace(() =>
+          prisma.$transaction(async (tx) => {
+            const bookings = new BookingRepository(tx, context);
+            const booking = await bookings.find(id);
+            if (!booking) throw bookingNotFound();
+            const from = booking.status;
+            if (from === to) return toBookingDto(booking);
+            if (!MOVES[from].includes(to)) {
+              throw failure(409, `Booking cannot move from ${from} to ${to}`);
+            }
+            if (to === 'COMPLETED' && booking.slot.startsAt > new Date()) {
+              throw failure(409, 'This slot has not started yet');
+            }
+            if (!(await bookings.moveStatus(id, from, to))) throw new LostRace();
+            if (to === 'CANCELLED') {
+              const slots = new SlotRepository(tx, context);
+              const slot = await slots.find(booking.slotId);
+              if (!slot || !(await slots.adjustBooked(slot, -booking.partySize))) {
+                throw new LostRace();
+              }
+            }
+            await writeAudit(tx, {
+              tenantId: context.tenantId,
+              actorUserId: context.userId,
+              action: 'booking.status_changed',
+              entityType: 'Booking',
+              entityId: id,
+              metadata: { from, to },
+            });
+            // The customer hears the outcome, unless they have been erased since they asked.
+            if (to !== 'COMPLETED' && booking.customerEmail !== null) {
+              const outbox = new OutboxRepository(tx, context);
+              const write = to === 'CONFIRMED' ? bookingConfirmed : bookingCancelled;
+              const booked = toBooked(booking, booking.slot);
+              await outbox.add(write(await outbox.business(), booked, booking.customerEmail));
+            }
+            return toBookingDto({ ...booking, status: to });
+          }),
+        );
+      if (to !== 'CANCELLED') return change();
+      // Cancelling writes to the slot, so it queues with the slot's other writers.
+      const target = await repository.find(id);
+      if (!target) throw bookingNotFound();
+      return inTurn(target.slotId, change);
+    },
+  };
+}

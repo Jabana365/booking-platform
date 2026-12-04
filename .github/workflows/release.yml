@@ -1,0 +1,40 @@
+name: Release images
+
+# A server never builds: it pulls what a release tag built here.
+on:
+  push:
+    tags: ["release-*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # Compose reads the whole file before it builds; no build uses any of these.
+      - name: Write placeholder settings
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          cat > .env <<EOF
+          SITE_ADDRESS=http://localhost
+          APP_ORIGIN=http://localhost
+          POSTGRES_USER=unused
+          POSTGRES_PASSWORD=unused
+          POSTGRES_DB=unused
+          DATABASE_URL=unused
+          REDIS_URL=unused
+          JWT_ACCESS_SECRET=unused
+          COOKIE_SECRET=unused
+          IMAGE_PREFIX=ghcr.io/$owner/
+          IMAGE_TAG=${GITHUB_REF_NAME}
+          EOF
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - run: docker compose --profile tools build
+      - run: docker compose --profile tools push

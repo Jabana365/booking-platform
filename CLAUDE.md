@@ -6,8 +6,8 @@
 > Approved brief and decisions: `docs/BRIEF.md`.
 
 **Goal:** Multi-tenant SaaS where travel/service businesses run a public booking storefront at `/t/<slug>` and manage inquiries, bookings and availability from a protected dashboard.
-**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 scaffolded (commit pending user approval); Phase 1 (MVP) not started — no application code exists yet.
-**Live at:** not deployed
+**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 built on `phase-1-mvp`, to be merged: foundation, auth, tenant provisioning, staff, and the booking engine, dashboard views and the web app built (plans 1, 2 and 3a to 3c, see `docs/superpowers/plans/`), then request limits and safe resending (plan 4a), then the catalog cache and email (plan 4b), then release images, backups, the load test and the deploy guide (plan 5, part A). Then a server simulated with Docker (plan of 2026-12-04), which replaces Part B of plan 5: the project will not go live.
+**Live at:** not deployed (showcase; tested against a simulated server)
 
 ## Stack
 
@@ -17,7 +17,7 @@
 | Backend | Fastify 5 on Node LTS — modular monolith: controller → service → repository |
 | Shared | `packages/shared`: Zod 4 schemas, DTO types, role enums (used by web and api) |
 | Database | PostgreSQL 16, Prisma 7.x (`@prisma/adapter-pg`; do NOT use the Prisma 8 RC) |
-| Cache / limits | Redis 7 via `ioredis` — rate limits, tenant catalog cache, idempotency keys |
+| Cache / limits | Redis 7 via `ioredis` — rate limits, public catalog cache; request keys live on the booking in Postgres |
 | Auth | `@fastify/jwt` (15 min access) + rotating hashed refresh tokens, Argon2id, HttpOnly Secure SameSite=Strict cookies |
 | Email | Resend, sent from a Postgres `outbox` table by an in-process worker |
 | Payments (Phase 2) | Stripe Checkout + signed webhooks. Tenant payouts via Connect Standard — pending user confirmation |
@@ -31,10 +31,10 @@
 ```
 booking-platform/
   apps/api/            Fastify: src/{modules,plugins,config}, prisma/, Dockerfile
-  apps/web/            Next.js: app/t/[tenantSlug], app/(dashboard), app/(admin), Dockerfile
+  apps/web/            Next.js: app/{t/[tenantSlug],login,dashboard,admin}, components, lib, e2e, Dockerfile
   packages/shared/     Zod schemas + types
-  ops/                 backup-pg.sh, k6/booking-1000.js
-  docs/BRIEF.md        approved recommendation
+  ops/                 backup-pg.sh, restore-check.sh, test-backup.sh, k6/, sim/
+  docs/                BRIEF.md (approved recommendation), DEPLOY.md, TESTING.md
   docker-compose.yml  Caddyfile  .env.example
 ```
 Each `apps/api/src/modules/<name>/` holds `controller`, `service`, `repository`, `schemas`.
@@ -42,15 +42,33 @@ Check `stack-map.md` and existing modules before creating new files.
 
 ## Commands
 
-Planned — these scripts are created in Phase 1 step 1 (monorepo bootstrap).
+Node 26.14.0 (`.nvmrc`) and pnpm 12.25.1. Integration tests need the throwaway services.
 ```bash
-pnpm dev            # web + api dev servers (needs local Postgres + Redis: docker compose up -d db redis)
-pnpm build          # production build of all workspaces
+docker compose -f docker-compose.test.yml up -d --wait   # Postgres + Redis for tests
 pnpm test           # Vitest (unit + integration)
 pnpm typecheck      # tsc --noEmit in every workspace
 pnpm lint
-pnpm --filter api prisma migrate dev     # create/apply a migration
+pnpm build          # production build of all workspaces
+
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db redis   # dev services on localhost
+pnpm dev            # web + api dev servers
+pnpm --filter api prisma migrate dev                     # create/apply a migration
+pnpm --filter @booking/shared build && pnpm --filter api seed   # first SUPER_ADMIN, local database
+
+pnpm --filter web e2e                                    # journeys against a running stack
+
+docker compose --profile tools build                     # full stack (needs .env)
+docker compose run --rm migrate && docker compose up -d --wait
+docker compose run --rm seed                             # first SUPER_ADMIN, after migrate; safe to repeat
+docker compose run --rm backup                           # one encrypted backup (settings in .env)
+ops/test-backup.sh                                       # backup and restore, against a running local stack
+k6 run ops/k6/booking-1000.js                            # load test; settings in the script, steps in docs/DEPLOY.md
+
+node ops/sim/run.mjs all                                 # a server simulated with Docker, see docs/TESTING.md
+node --test ops/sim/                                     # the simulation's own tests
 ```
+The journeys run against `E2E_BASE_URL` (default `http://localhost`) on a throwaway stack with the raised `RATE_LIMIT_*` values that `.github/workflows/ci.yml` writes, create their own businesses, and need `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` in the shell. Set `E2E_CHROMIUM_PATH` to use a browser already installed instead of `playwright install chromium`.
+Both seed commands read `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` (12 to 128 characters) from the shell or `.env`.
 
 ## Project rules
 - **Tenant isolation is the top invariant.** `tenantId` comes only from the verified JWT or the resolved `/t/<slug>`, never from a request body, query, or param. Repositories are constructed with a `TenantContext` and must not expose an unscoped query for tenant-owned tables.
@@ -59,7 +77,7 @@ pnpm --filter api prisma migrate dev     # create/apply a migration
 - Zero string-built SQL. Prisma query API only. If a hot-path needs raw SQL, it is a tagged-template parameterized query, one location, logged in `decisions.md` first.
 - Booking writes: optimistic `version` check via `updateMany` (treat `count !== 1` as a lost race, bounded retry), inside a transaction, plus the DB `CHECK (booked <= capacity)`. Never read-then-write without the version guard.
 - Every state change writes an `AuditLog` row in the same transaction.
-- Never cache anything authenticated or tenant-private in Redis or the Next fetch cache. Public catalog only, with explicit invalidation on every admin write (Redis key and Next revalidation tag).
+- Never cache anything authenticated or tenant-private in Redis or the Next fetch cache. Public catalog only, cleared by `cache.forget` after every change to it; the web server caches nothing.
 - Secrets from validated env only (`apps/api/src/config/env.ts`, fails fast at startup).
 - Cookies are SameSite=Strict, so web and api must stay on one origin behind Caddy (`/api/*` → api). Do not loosen to Lax without a `decisions.md` entry.
 - Memory budget on the droplet is tight: respect Compose memory limits, Prisma pool max 15, Postgres `max_connections` 50.
@@ -67,8 +85,8 @@ pnpm --filter api prisma migrate dev     # create/apply a migration
 ## Git workflow — public showcase repo
 This repo is public and read by employers and clients. The history is part of the deliverable.
 - **Never commit everything at once.** Work is committed per phase, in small logical commits.
-- **Commit only when the user asks.** At the end of each logical step, propose the commit (files + message); at the end of a phase, propose the full commit plan and wait for approval.
-- **Branches:** one `phase-N-<name>` branch per phase off `main`; merge into `main` with `git merge --no-ff` (merge message `feat: phase N — <name>`), then tag `phase-N`. The user runs `git push` and pushes tags themselves.
+- **Commit only when the user asks.** Approving a plan's commit list covers those commits only; otherwise propose each commit (files + message) and wait.
+- **Branches:** one `phase-N-<name>` branch per phase off `main`. Each phase reaches `main` through a pull request merged with "Create a merge commit" (title `feat: phase N — <name>`, never squash or rebase), then is tagged `phase-N`. Keep merged phase branches. The user runs `git push`, opens and merges the pull request, and pushes tags.
 - **Commits:** Conventional Commits, `type(scope): summary`, imperative, under about 70 chars, body explains why. One logical change per commit; every commit builds and passes the checks that exist at that point (no "WIP", no "fix typo" chains — squash those before the phase merge). Scopes: `api`, `web`, `shared`, `db`, `infra`, `ops`, `docs`, `repo`.
 - **Typical commit order inside a phase:** schema/migration → shared schemas → API module (with its tests) → web pages → infra → docs. Tests ship in the same commit as the code they cover.
 - **README is updated in the last commit of every phase** (`docs(readme): record phase N`): what was built, how it was verified (exact commands and measured results), key decisions, known limitations, and the phase's status row. Never write results that were not actually measured.

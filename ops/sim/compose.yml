@@ -1,0 +1,71 @@
+# A server to deploy to, and the two things it talks to. Run by ops/sim/run.mjs, thrown away after.
+# Every port is open to this computer only.
+name: booking-sim
+
+services:
+  server:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+    image: booking-sim-server
+    hostname: booking-sim
+    # systemd and a Docker of its own need this. It reaches into Docker's virtual machine, so the
+    # image masks what would change the shared kernel, and nothing run in it adds swap or mounts.
+    privileged: true
+    cgroup: private
+    # The size of the server the guide asks for. The memory above 4 GB stands for its swap file.
+    cpuset: "0,1"
+    mem_limit: 4g
+    memswap_limit: 6g
+    tmpfs: [/run, /run/lock]
+    ports:
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:443:443/udp"
+      - "127.0.0.1:2222:22"
+    volumes:
+      - docker:/var/lib/docker
+      - containerd:/var/lib/containerd
+    networks:
+      sim:
+        ipv4_address: 10.89.0.2
+
+  # Stands in for the backup bucket: the S3 server that comes with rclone.
+  store:
+    build:
+      context: ../..
+      dockerfile: ops/backup.Dockerfile
+    image: booking-sim-store
+    command:
+      - sh
+      - -c
+      - mkdir -p /tmp/s3/booking-backups && exec rclone serve s3 /tmp/s3 --addr :9000 --auth-key "$$STORE_KEY,$$STORE_SECRET"
+    environment:
+      STORE_KEY: ${STORE_KEY}
+      STORE_SECRET: ${STORE_SECRET}
+    # The base image declares a data volume; without this each run would leave a nameless one.
+    tmpfs: [/var/lib/postgresql/data]
+    ports: ["127.0.0.1:9900:9000"]
+    networks:
+      sim:
+        ipv4_address: 10.89.0.3
+
+  # Stands in for GitHub's image registry.
+  registry:
+    image: registry:2
+    volumes: ["registry:/var/lib/registry"]
+    ports: ["127.0.0.1:5001:5000"]
+    networks:
+      sim:
+        ipv4_address: 10.89.0.4
+
+volumes:
+  docker:
+  containerd:
+  registry:
+
+networks:
+  sim:
+    ipam:
+      config:
+        - subnet: 10.89.0.0/24

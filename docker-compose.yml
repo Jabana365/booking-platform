@@ -1,0 +1,225 @@
+name: booking
+
+# Container logs would otherwise grow until the disk of a small server is full.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    # A thousand visitors over https need about 180 MB for their connections.
+    mem_limit: 256m
+    ports:
+      - "80:80"
+      - "443:443"
+      # HTTP/3, which Caddy offers.
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+        # Fixed, because the API trusts X-Forwarded-For from named addresses only.
+        ipv4_address: 172.28.0.10
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: ${IMAGE_PREFIX:-}booking-web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 512m
+    environment:
+      API_INTERNAL_URL: http://api:4000
+      APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN in .env}
+    networks:
+      edge:
+        # Fixed too: the API believes it about the visitor whose page it is reading for.
+        ipv4_address: 172.28.0.11
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: runtime
+    image: ${IMAGE_PREFIX:-}booking-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 320m
+    # Longer than the API gives itself to finish what it is doing.
+    stop_grace_period: 15s
+    # Listed one by one, not env_file: variables the API does not read, such as the seed
+    # script's bootstrap password, must never reach this container.
+    environment:
+      NODE_ENV: production
+      API_PORT: "4000"
+      TRUST_PROXY: 172.28.0.10/32,172.28.0.11/32
+      LOG_LEVEL: ${LOG_LEVEL:-}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DB_POOL_MAX: ${DB_POOL_MAX:-}
+      REDIS_URL: ${REDIS_URL:?set REDIS_URL in .env}
+      APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
+      COOKIE_SECRET: ${COOKIE_SECRET:?set COOKIE_SECRET in .env}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-}
+      REFRESH_REUSE_GRACE_SECONDS: ${REFRESH_REUSE_GRACE_SECONDS:-}
+      RATE_LIMIT_IP_PER_MIN: ${RATE_LIMIT_IP_PER_MIN:-}
+      RATE_LIMIT_TENANT_PER_MIN: ${RATE_LIMIT_TENANT_PER_MIN:-}
+      RATE_LIMIT_AUTH_PER_MIN: ${RATE_LIMIT_AUTH_PER_MIN:-}
+      RATE_LIMIT_BOOKING_PER_MIN: ${RATE_LIMIT_BOOKING_PER_MIN:-}
+      CATALOG_CACHE_TTL_SECONDS: ${CATALOG_CACHE_TTL_SECONDS:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+    networks: [edge, data]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 1g
+    shm_size: 128mb
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=50", "-c", "work_mem=4MB"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 384m
+    # Cache, rate limits and idempotency keys only, so nothing is written to disk.
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru", "--save", "", "--appendonly", "no"]
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Run explicitly after a deploy: docker compose run --rm migrate
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: build
+    image: ${IMAGE_PREFIX:-}booking-migrate:${IMAGE_TAG:-latest}
+    profiles: [tools]
+    logging: *logging
+    mem_limit: 320m
+    user: node
+    working_dir: /repo/apps/api
+    command: ["node_modules/.bin/prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Creates the first SUPER_ADMIN, after migrate: docker compose run --rm seed
+  seed:
+    # The api service's image, which that service builds or pulls.
+    image: ${IMAGE_PREFIX:-}booking-api:${IMAGE_TAG:-latest}
+    pull_policy: never
+    profiles: [tools]
+    logging: *logging
+    mem_limit: 320m
+    command: ["node", "dist/scripts/seed-superadmin.js"]
+    # The last two are meant to be removed after the first login, so they must not be required here:
+    # Compose interpolates every service, even for a plain `up`.
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL:-}
+      SUPERADMIN_BOOTSTRAP_PASSWORD: ${SUPERADMIN_BOOTSTRAP_PASSWORD:-}
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # One backup each time it is run, from cron: docker compose run --rm backup
+  backup:
+    build:
+      context: .
+      dockerfile: ops/backup.Dockerfile
+    image: ${IMAGE_PREFIX:-}booking-backup:${IMAGE_TAG:-latest}
+    profiles: [tools]
+    logging: *logging
+    mem_limit: 256m
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      BACKUP_SPACES_BUCKET: ${BACKUP_SPACES_BUCKET:-}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-}
+      RCLONE_CONFIG_SPACES_TYPE: s3
+      RCLONE_CONFIG_SPACES_PROVIDER: DigitalOcean
+      # The bucket exists, and a key limited to it may not try to create it.
+      RCLONE_CONFIG_SPACES_NO_CHECK_BUCKET: "true"
+      RCLONE_CONFIG_SPACES_ENDPOINT: ${SPACES_ENDPOINT:-}
+      RCLONE_CONFIG_SPACES_ACCESS_KEY_ID: ${SPACES_KEY:-}
+      RCLONE_CONFIG_SPACES_SECRET_ACCESS_KEY: ${SPACES_SECRET:-}
+    networks: [data, out]
+    depends_on:
+      db:
+        condition: service_healthy
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+          # Automatic addresses come from the upper half, leaving .10 free for Caddy.
+          ip_range: 172.28.0.128/25
+  data:
+    internal: true
+  # The way out to where backups are stored; the database's own network has none.
+  out: {}
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

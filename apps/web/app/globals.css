@@ -1,0 +1,83 @@
+@import 'tailwindcss';
+
+/* A business's colour replaces --brand and --on-brand on its storefront. */
+:root {
+  color-scheme: light;
+  --brand: #0b6e75;
+  --on-brand: #ffffff;
+  --page: #f6f7f9;
+  --surface: #ffffff;
+  --ink: #101828;
+  --ink-soft: #344054;
+  --ink-muted: #475467;
+  --line: #e4e7ec;
+  --line-soft: #eaecf0;
+  --line-strong: #d0d5dd;
+  --field: #98a2b3;
+  --off: #f2f4f7;
+  --off-ink: #667085;
+  --danger: #912018;
+  --pending: #fef0c7;
+  --pending-ink: #7a2e0e;
+  --pending-line: #fedf89;
+  --confirmed: #00359e;
+  --confirmed-ink: #ffffff;
+  --completed: #e4e7ec;
+  --completed-ink: #1d2939;
+  --cancelled: #ffffff;
+  --cancelled-ink: #912018;
+}
+
+@theme inline {
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-line-strong: var(--line-strong);
+  --color-field: var(--field);
+  --color-off: var(--off);
+  --color-off-ink: var(--off-ink);
+  --color-danger: var(--danger);
+  --color-pending: var(--pending);
+  --color-pending-ink: var(--pending-ink);
+  --color-pending-line: var(--pending-line);
+  --color-confirmed: var(--confirmed);
+  --color-confirmed-ink: var(--confirmed-ink);
+  --color-completed: var(--completed);
+  --color-completed-ink: var(--completed-ink);
+  --color-cancelled: var(--cancelled);
+  --color-cancelled-ink: var(--cancelled-ink);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), system-ui, sans-serif;
+  --radius-control: 0.625rem;
+  --radius-card: 1rem;
+}
+
+@layer base {
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.45;
+    /* A long unbroken word in a business's or a customer's text must not widen the page. */
+    overflow-wrap: anywhere;
+  }
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    line-height: 1.2;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  /* Dark rather than the brand colour, which may be too pale to see. */
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+}

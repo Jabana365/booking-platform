@@ -1,0 +1,233 @@
+// Tenant-owned relations use composite (tenantId, id) foreign keys, so the database itself rejects a
+// row that points into another tenant. Updates are restricted: a cascading key update would carry
+// referencing rows, and their customer data, across tenants. CHECK constraints live in the migration SQL.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  SUPER_ADMIN
+  TENANT_OWNER
+  TENANT_STAFF
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum InquiryStatus {
+  NEW
+  IN_PROGRESS
+  CLOSED
+}
+
+enum OutboxStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+}
+
+model Tenant {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  slug             String       @unique
+  name             String
+  status           TenantStatus @default(ACTIVE)
+  contactEmail     String
+  timezone         String       @default("UTC")
+  currency         String       @default("USD")
+  brandColor       String?
+  logoUrl          String?
+  // When the business was last told that questions are waiting unmailed.
+  questionNoticeAt DateTime?    @db.Timestamptz(3)
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @db.Timestamptz(3)
+
+  users     User[]
+  packages  Package[]
+  slots     Slot[]
+  bookings  Booking[]
+  inquiries Inquiry[]
+  auditLogs AuditLog[]
+  emails    EmailOutbox[]
+}
+
+model User {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  // Null only for SUPER_ADMIN, enforced by a CHECK constraint.
+  tenantId     String?   @db.Uuid
+  email        String    @unique
+  passwordHash String
+  name         String
+  role         Role
+  disabledAt   DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+
+  tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  refreshTokens RefreshToken[]
+
+  @@index([tenantId])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  familyId  String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  rotatedAt DateTime? @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([familyId])
+  @@index([userId])
+}
+
+model Package {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  tenantId        String   @db.Uuid
+  slug            String
+  title           String
+  description     String
+  priceCents      Int
+  durationMinutes Int?
+  isPublished     Boolean  @default(false)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  slots     Slot[]
+  inquiries Inquiry[]
+
+  @@unique([tenantId, slug])
+  @@unique([tenantId, id])
+}
+
+model Slot {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @db.Uuid
+  packageId String   @db.Uuid
+  startsAt  DateTime @db.Timestamptz(3)
+  capacity  Int
+  booked    Int      @default(0)
+  version   Int      @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  package  Package   @relation(fields: [tenantId, packageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  bookings Booking[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, packageId, startsAt])
+  @@index([tenantId, startsAt])
+}
+
+model Booking {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  tenantId       String        @db.Uuid
+  slotId         String        @db.Uuid
+  reference      String
+  status         BookingStatus @default(PENDING)
+  partySize      Int
+  totalCents     Int
+  currency       String
+  // Customer fields are nullable so a person can be erased while booking totals survive.
+  customerName   String?
+  customerEmail  String?
+  customerPhone  String?
+  notes          String?
+  anonymizedAt   DateTime?     @db.Timestamptz(3)
+  // Sent by the visitor's browser, so that sending the same request again books only once.
+  idempotencyKey String?       @db.Uuid
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  slot   Slot   @relation(fields: [tenantId, slotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, reference])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, slotId])
+}
+
+model Inquiry {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  tenantId       String        @db.Uuid
+  packageId      String?       @db.Uuid
+  status         InquiryStatus @default(NEW)
+  name           String?
+  email          String?
+  phone          String?
+  message        String?
+  anonymizedAt   DateTime?     @db.Timestamptz(3)
+  idempotencyKey String?       @db.Uuid
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  package Package? @relation(fields: [tenantId, packageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, createdAt])
+}
+
+// Append-only. No foreign key on the actor, so users stay deletable. Never put customer PII in metadata.
+model AuditLog {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String?  @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String
+  metadata    Json?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, entityType, entityId])
+}
+
+model EmailOutbox {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  tenantId      String?      @db.Uuid
+  toEmail       String
+  // Who a reply reaches: the business for a customer, the visitor for the business.
+  replyTo       String?
+  subject       String
+  html          String
+  text          String
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @default(now()) @db.Timestamptz(3)
+  lastError     String?
+  sentAt        DateTime?    @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([status, nextAttemptAt])
+}
