@@ -9,7 +9,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BLOCKS, forComputer, forServer, fromGuide } from './guide.mjs';
+import { BLOCKS, forComputer, forServer, fromGuide, replace } from './guide.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const SIM = join(ROOT, 'ops/sim');
@@ -343,10 +343,14 @@ async function setup() {
   const recipient = result.out.match(/age1[0-9a-z]{20,}/)?.[0];
   check(result.code === 0 && Boolean(recipient), 'section 3: a key pair for the backups is made here', result.out);
   const { STORE_KEY, STORE_SECRET } = storeKeys();
+  // By address, not by name: a name makes the S3 client look for `<bucket>.<name>`, which only a
+  // real storage service answers.
+  const resolved = await must('docker', compose('exec', '-T', 'store', 'getent', 'ahostsv4', 'host.docker.internal'));
   const restore = join(CHECKOUT, '.env.restore');
   writeFileSync(
     restore,
     readFileSync(restore, 'utf8')
+      .replace('host.docker.internal', resolved.split(/\s/)[0])
       .replace('SPACES_KEY=\n', `SPACES_KEY=${STORE_KEY}\n`)
       .replace('SPACES_SECRET=\n', `SPACES_SECRET=${STORE_SECRET}\n`)
       .replace('BACKUP_SPACES_BUCKET=\n', 'BACKUP_SPACES_BUCKET=booking-backups\n'),
@@ -481,8 +485,240 @@ async function journeys() {
   });
 }
 
-const STEPS = { up, setup, journeys, down };
-const ALL = ['up', 'setup', 'journeys', 'down'];
+const of = (name) => fromGuide(guide(), name);
+const DUMP = join(STATE, 'restore.dump');
+
+// A business with one published tour that runs tomorrow, as the browser journeys make one.
+async function newBusiness() {
+  const id = randomBytes(5).toString('hex');
+  const slug = `sim-${id}`;
+  const owner = { email: `owner-${id}@example.com`, password: randomBytes(18).toString('base64url') };
+  const platform = visitor();
+  await platform.call('POST', '/api/auth/login', admin());
+  await platform.call('POST', '/api/admin/tenants', {
+    slug,
+    name: `Harbour Trips ${id}`,
+    contactEmail: `hello-${id}@example.com`,
+    timezone: 'UTC',
+    currency: 'EUR',
+    owner: { name: 'Olive Owner', ...owner },
+  });
+  const own = visitor();
+  await own.call('POST', '/api/auth/login', owner);
+  const created = await own.call('POST', '/api/tenant/packages', {
+    slug: 'harbour-walk',
+    title: 'Harbour walk',
+    description: 'An hour along the water.',
+    priceCents: 2500,
+    isPublished: true,
+  });
+  const tour = JSON.parse(created.body).package.id;
+  const date = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  await own.call('POST', `/api/tenant/packages/${tour}/slots/repeat`, {
+    weekdays: [new Date(`${date}T12:00:00Z`).getUTCDay() || 7],
+    time: '10:00',
+    from: date,
+    until: date,
+    capacity: 20,
+  });
+  const listed = await own.call('GET', `/api/tenant/packages/${tour}/slots`);
+  return { slug, slotId: JSON.parse(listed.body).slots[0].id };
+}
+
+const book = (business) =>
+  visitor().call('POST', `/api/t/${business.slug}/bookings`, {
+    slotId: business.slotId,
+    partySize: 2,
+    customerName: 'Gale Guest',
+    customerEmail: `guest-${randomBytes(5).toString('hex')}@example.com`,
+  });
+
+const COUNT_ROWS = `select tablename || ' ' || (xpath('/row/c/text()',
+  query_to_xml(format('select count(*) as c from %I', tablename), false, true, '')))[1]::text
+  from pg_tables where schemaname = 'public'`;
+
+// "Table rows" lines, in one order, wherever they came from.
+const rowsIn = (text) => text.split('\n').filter((line) => /^\w+ \d+$/.test(line)).sort().join('\n');
+
+async function counts() {
+  const result = await inApp(`docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'\n${COUNT_ROWS}\nSQL`);
+  const rows = rowsIn(result.out);
+  if (result.code !== 0 || !rows) throw new Error(`the rows could not be counted\n${result.out}`);
+  return rows;
+}
+
+// A command of the sim's own against the bucket, from the computer, as the guide's blocks do it.
+const fromBucket = (command) =>
+  computer(`R() { docker compose -p booking-sim-restore --env-file .env.restore "$@"; }\nR run --rm --no-deps -T backup bash -c '${command}' 2>/dev/null`);
+
+async function storedBackups() {
+  const listed = await fromBucket('rclone lsf "spaces:$BACKUP_SPACES_BUCKET/pg"');
+  return listed.out.split('\n').filter((name) => name.endsWith('.dump.age'));
+}
+
+async function oneBackup() {
+  const result = await ssh('deploy', forServer(of('backup')));
+  const name = result.out.match(/^backup ok (booking-\w+\.dump\.age) \d+/m)?.[1];
+  check(result.code === 0 && Boolean(name), 'section 5: one backup is made', result.out);
+  return name;
+}
+
+async function backups() {
+  const business = await newBusiness();
+  await book(business);
+  await book(business);
+  const name = await oneBackup();
+  let result = await fromBucket(`rclone cat "spaces:$BACKUP_SPACES_BUCKET/pg/${name}" | head -c 18`);
+  check(result.out.startsWith('age-encryption.org'), 'what the bucket holds is encrypted', result.out.slice(0, 80));
+
+  let live = await counts();
+  result = await computer(of('check'), { SIM_KEY: KEY });
+  check(
+    result.code === 0 && result.out.includes(`restore ok ${name}`) && rowsIn(result.out) === live,
+    'section 5: the newest backup restores on this computer with the live row counts',
+    `live:\n${live}\n${result.out}`,
+  );
+
+  const line = of('nightly').trim();
+  const crontab = (text) => ssh('deploy', `crontab - <<'CRON'\n${text}\nCRON\ncrontab -l`);
+  await crontab(replace(line, [['15 3 * * *', '* * * * *']]));
+  const logged = await until(150, async () => {
+    const { out } = await ssh('deploy', 'cat /home/deploy/backup.log 2>/dev/null || true');
+    return { done: /^backup (ok|failed)/m.test(out), out };
+  });
+  check(
+    /^backup ok /m.test(logged.out) && (await storedBackups()).length >= 2,
+    'section 5: cron makes a backup on its own (the line run every minute for this)',
+    logged.out,
+  );
+  result = await crontab(line);
+  check(result.out.trim() === line, 'section 5: the nightly line is left in place as written', result.out);
+
+  // Restoring for real.
+  const chosen = await oneBackup();
+  const then = await counts();
+  await book(business);
+  live = await counts();
+  check(live !== then, 'a booking made after that backup is in the live database', live);
+  result = await computer(replace(of('fetch'), [['<name>', chosen]]), { SIM_KEY: KEY, SIM_DUMP: DUMP, SIM_SSH: SSH_CONFIG });
+  check(result.code === 0 && !existsSync(DUMP), 'section 5: it is fetched, decrypted, sent to the server and removed here', result.out);
+  result = await inApp(forServer(of('restore')));
+  if (!check(result.code === 0, 'section 5: it restores beside the live database', result.out)) return;
+  result = await destroy('deploy', `cd ${APP}\n${forServer(of('swap'))}`);
+  check(result.code === 0, 'section 5: the two are swapped and the site is started', result.out);
+  const down = await ready(120);
+  check(down === '', 'the site is ready after the restore', down);
+  live = await counts();
+  check(live === then, "the live database has the backup's row counts", `backup:\n${then}\nlive:\n${live}`);
+  result = await destroy('deploy', `cd ${APP}\n${forServer(of('drop'))}\ntest ! -e ~/restore.dump`);
+  check(result.code === 0, 'section 5: the database set aside is dropped, and no dump is left on the server', result.out);
+}
+
+async function running(tag, what) {
+  const result = await inApp("docker compose ps --format '{{.Service}} {{.Image}} {{.Status}}'");
+  const lines = result.out.trim().split('\n');
+  check(
+    ['api', 'web'].every((service) => lines.some((line) => line.startsWith(`${service} `) && line.includes(`:${tag} `) && line.includes('(healthy)'))),
+    what,
+    result.out,
+  );
+}
+
+// A release whose API starts and never answers.
+async function brokenRelease(tag) {
+  const good = (await must('git', ['-C', CHECKOUT, 'rev-parse', 'HEAD'])).trim();
+  const dockerfile = join(CHECKOUT, 'apps/api/Dockerfile');
+  writeFileSync(
+    dockerfile,
+    replace(readFileSync(dockerfile, 'utf8'), [['CMD ["node", "dist/server.js"]', 'CMD ["node", "-e", "setInterval(() => {}, 60000)"]']]),
+  );
+  await must('git', ['-C', CHECKOUT, '-c', 'user.name=simulation', '-c', 'user.email=simulation@example.com', 'commit', '--quiet', '--all', '--message', 'a release whose API never answers']);
+  await release(tag);
+  await must('git', ['-C', CHECKOUT, 'checkout', '--quiet', good]);
+}
+
+async function releases() {
+  const before = await counts();
+  const unchanged = async (what) => {
+    const now = await counts();
+    check(now === before, what, `before:\n${before}\nnow:\n${now}`);
+  };
+
+  await brokenRelease('release-2');
+  await sendRepository();
+  let result = await inApp(forServer(of('look')));
+  check(result.code === 0 && !result.out.includes('migration.sql'), 'section 6: release-2 brings no migration', result.out);
+  let started = Date.now();
+  result = await inApp(forServer(of('later')));
+  const took = Math.round((Date.now() - started) / 1000);
+  check(
+    result.code !== 0 && result.out.includes('images ok') && /unhealthy|not healthy/i.test(result.out),
+    `section 6: a release whose API never answers does not come up (given up after ${took} s)`,
+    result.out,
+  );
+  started = Date.now();
+  result = await inApp(forServer(of('back')));
+  check(result.code === 0 && (await ready(120)) === '', `section 6: going back brings the site up (${Math.round((Date.now() - started) / 1000)} s)`, result.out);
+  await running('release-1', 'release-1 is running again');
+  await unchanged('going back left every row as it was');
+
+  await release('release-3');
+  await sendRepository();
+  const third = (name) => replace(of(name), [['release-2', 'release-3']]);
+  result = await inApp(forServer(third('look')));
+  check(result.code === 0, 'section 6: release-3 is looked at', result.out);
+  result = await inApp(forServer(third('later')));
+  check(result.code === 0 && result.out.includes('"status":"ready"'), 'section 6: a good release is backed up for, pulled, migrated and started', result.out);
+  await running('release-3', 'release-3 is running');
+  await unchanged('the release left every row as it was');
+}
+
+async function drills() {
+  const business = await newBusiness();
+  await book(business);
+  const before = await counts();
+  const pages = [`/t/${business.slug}`, `/t/${business.slug}/harbour-walk`];
+  const statuses = async () => (await Promise.all(pages.map((page) => site(page)))).map(({ status }) => status).join(' ');
+  async function holds(what) {
+    const down = await ready(180);
+    check(down === '', `${what}: the site is ready again`, down);
+    const [now, shown] = [await counts(), await statuses()];
+    check(now === before && shown === '200 200', `${what}: no row is lost and the storefront is there`, `${shown}\nbefore:\n${before}\nnow:\n${now}`);
+  }
+
+  const serverStarted = async () => Date.parse((await must('docker', ['inspect', '--format', '{{.State.StartedAt}}', `${PROJECT}-server-1`])).trim());
+  const first = await serverStarted();
+  const began = Date.now();
+  await must('docker', compose('restart', 'server'));
+  const down = await ready(180);
+  check(down === '', `the server is restarted and the site comes back with no command run on it (${Math.round((Date.now() - began) / 1000)} s, the restart included)`, down);
+  let result = await ssh('root', "docker inspect -f '{{.State.StartedAt}}' booking-caddy-1");
+  const again = await serverStarted();
+  check(again > first && Date.parse(result.out.trim()) > again, 'both the server and the application in it were started anew', result.out);
+  result = await ssh('root', 'ufw status');
+  check(result.out.startsWith('Status: active'), 'the firewall is up again too', result.out);
+  await holds('after the server restart');
+
+  const restarts = async () => Number((await ssh('root', "docker inspect -f '{{.RestartCount}}' booking-api-1")).out.trim());
+  const was = await restarts();
+  await ssh('root', `kill -9 "$(docker inspect -f '{{.State.Pid}}' booking-api-1)"`);
+  const revived = await until(60, async () => ({ done: (await restarts()) > was }));
+  check(revived.done, 'a killed API process is started again by itself');
+  await holds('after the API was killed');
+
+  await inApp('docker compose stop redis');
+  const shown = await statuses();
+  check(shown === '200 200', 'with Redis stopped, the storefront and the tour page still answer', shown);
+  await inApp('docker compose start redis');
+  await holds('after Redis was away');
+
+  result = await inApp('docker compose restart db');
+  check(result.code === 0, 'Postgres is restarted', result.out);
+  await holds('after Postgres restarted');
+}
+
+const STEPS = { up, setup, journeys, backups, releases, drills, down };
+const ALL = ['up', 'setup', 'journeys', 'backups', 'releases', 'drills', 'down'];
 
 async function main(asked) {
   const wanted = asked.flatMap((name) => (name === 'all' ? ALL : [name]));

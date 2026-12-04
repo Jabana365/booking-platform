@@ -39,6 +39,9 @@ fill BACKUP_AGE_RECIPIENT "$SIM_RECIPIENT"
 
 const RESTORE_PROJECT = ['booking-restore', 'booking-sim-restore'];
 const DOMAIN = ['example.com', 'localhost'];
+// The certificate is from Caddy's own authority, which the server itself does not know.
+const OWN_AUTHORITY = ['curl -fsS https://', 'curl -fsSk https://'];
+const OWN_KEY = ['$HOME/booking-backup.key', '$SIM_KEY'];
 
 export const BLOCKS = {
   // A container has no swap file of its own; the memory limit of the simulated server stands for it.
@@ -71,14 +74,24 @@ export const BLOCKS = {
     on: 'server',
     section: '4.',
     containing: 'compose run --rm seed',
-    // The certificate is from Caddy's own authority, which the server itself does not know.
-    rules: [
-      ['curl -fsS https://', 'curl -fsSk https://'],
-      ['curl -fsS -o', 'curl -fsSk -o'],
-      DOMAIN,
-    ],
+    rules: [OWN_AUTHORITY, ['curl -fsS -o', 'curl -fsSk -o'], DOMAIN],
   },
   forget: { on: 'server', section: '4.', containing: "SUPERADMIN_BOOTSTRAP_PASSWORD=/' .env", rules: [] },
+  backup: { on: 'server', section: '5.', containing: '# prints: backup ok', rules: [] },
+  check: { on: 'computer', section: '5.', containing: 'restore-check.sh latest', rules: [RESTORE_PROJECT, OWN_KEY] },
+  nightly: { on: 'server', section: '5.', containing: '15 3 * * *', rules: [] },
+  fetch: {
+    on: 'computer',
+    section: '5.',
+    containing: 'scp ~/restore.dump',
+    rules: [RESTORE_PROJECT, OWN_KEY, ['~/restore.dump', '"$SIM_DUMP"'], ['scp ', 'scp -F "$SIM_SSH" '], DOMAIN],
+  },
+  restore: { on: 'server', section: '5.', containing: 'createdb -U "$POSTGRES_USER" restored', rules: [] },
+  swap: { on: 'server', section: '5.', containing: 'rename to before_restore', rules: [] },
+  drop: { on: 'server', section: '5.', containing: 'dropdb -U "$POSTGRES_USER" before_restore', rules: [] },
+  look: { on: 'server', section: '6.', containing: 'git diff --stat release-1 release-2', rules: [] },
+  later: { on: 'server', section: '6.', containing: 'git checkout release-2 &&', rules: [OWN_AUTHORITY, DOMAIN] },
+  back: { on: 'server', section: '6.', containing: "IMAGE_TAG=release-1/' .env", rules: [] },
   raise: { on: 'server', section: '7.', containing: '--env-file ops/k6/limits.env', rules: [] },
   lower: { on: 'server', section: '7.', containing: 'grep ^RATE_LIMIT', rules: [] },
 };

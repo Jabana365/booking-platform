@@ -86,3 +86,16 @@ test('refuses on the computer to reach into the home folder or remove another pr
   assert.throws(() => forComputer('docker compose down -v'), /down -v/);
   assert.doesNotThrow(() => forComputer('R() { docker compose -p booking-sim-restore "$@"; }\nR down -v'));
 });
+
+test('has the commands of sections 5 and 6, with only the name of a backup left to fill in', () => {
+  const guide = readFileSync(join(import.meta.dirname, '../../docs/DEPLOY.md'), 'utf8');
+  const of = (name) => fromGuide(guide, name);
+  for (const name of ['backup', 'check', 'restore', 'swap', 'drop', 'look', 'later', 'back']) {
+    // Comments may name what a command prints.
+    assert.doesNotMatch(of(name).replace(/#.*/g, ''), /<\w+>/, name);
+  }
+  assert.deepEqual(of('fetch').match(/<\w+>/g), ['<name>']);
+  assert.match(of('nightly'), /^15 3 \* \* \* [^\n]+backup[^\n]+\n$/);
+  // What the guide deletes on the computer goes with the project of the simulation.
+  assert.match(of('check'), /-p booking-sim-restore[\s\S]*R down -v/);
+});
