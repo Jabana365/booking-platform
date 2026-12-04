@@ -178,6 +178,9 @@ no output holds the database password or a key
 
 ## Part B: on the server (after you rent it)
 
+> Replaced by [the plan of 2026-12-04](2026-12-04-phase-1-simulated-server.md): the project will not go
+> live, and a server simulated with Docker stands in. Nothing below was run.
+
 ### Task 7: First release
 
 **Yours:** rent the server and a domain, add the `A` record, make the storage bucket and its key, make the backup key pair, push the tag `release-1`, make the published packages public.

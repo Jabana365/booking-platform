@@ -47,4 +47,5 @@
 | ✓ Load test, its raised limits and the two-core rehearsal | `ops/k6/` |
 | ✓ Release images (on a `release-*` tag) | `.github/workflows/release.yml` |
 | ✓ Deploy guide | `docs/DEPLOY.md` |
+| ✓ Simulated server: steps and checks (`run.mjs`), blocks taken from the guide (`guide.mjs`) | `ops/sim/`, described in `docs/TESTING.md` |
 | Approved brief | `docs/BRIEF.md` |

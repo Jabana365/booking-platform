@@ -534,3 +534,12 @@ Known limitations that are accepted for now.
 - A real restore that fails leaves the site stopped and a `restored` database behind; the guide does not say how to clear it.
 - After an API restart one mail may be sent before Resend's last "busy" answer has run out.
 - Nothing alerts anyone when a backup or the site fails.
+
+## [2026-12-04] A simulated server instead of a rented one
+**Context:** The project is a public showcase and will not go live. Its claims should be ones a reader can rerun.
+**Choice:** `ops/sim/` builds a privileged Ubuntu 24.04 container with `systemd` and its own Docker, held to 2 processors and 4 GB, deploys to it by the blocks of `docs/DEPLOY.md` over SSH, and tests it from outside over `https`. A registry and an S3 server stand in for GitHub's and the bucket. Replaces Part B of the plan of 2026-12-03.
+**Alternatives considered:** A virtual machine (closer to a server, but a new tool); only the application's containers with limits (leaves the guide's server setup untested).
+**Trade-offs accepted:** A privileged container while it runs; no swap file, provider firewall, DNS or public certificate; nothing learned about a rented server's speed; not run in CI.
+**Measured (Apple M5, 2 of its cores and 4 GB for the server, k6 on the same computer, 1,000 users, https):** reads p95 60 ms, writes p95 17 ms, 74,916 requests, none failed, 20 of the last 20 places booked; all 82 checks passed. Replaces the plain-http rehearsal above as the figure to quote.
+**Revisit when:** a real server is rented.
+

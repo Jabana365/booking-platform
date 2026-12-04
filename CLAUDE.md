@@ -6,8 +6,8 @@
 > Approved brief and decisions: `docs/BRIEF.md`.
 
 **Goal:** Multi-tenant SaaS where travel/service businesses run a public booking storefront at `/t/<slug>` and manage inquiries, bookings and availability from a protected dashboard.
-**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 in progress on `phase-1-mvp`: foundation, auth, tenant provisioning, staff, and the booking engine, dashboard views and the web app built (plans 1, 2 and 3a to 3c, see `docs/superpowers/plans/`), then request limits and safe resending (plan 4a), then the catalog cache and email (plan 4b), then release images, backups, the load test and the deploy guide (plan 5, part A). Part B of plan 5, on a real server, is open.
-**Live at:** not deployed
+**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 built on `phase-1-mvp`, to be merged: foundation, auth, tenant provisioning, staff, and the booking engine, dashboard views and the web app built (plans 1, 2 and 3a to 3c, see `docs/superpowers/plans/`), then request limits and safe resending (plan 4a), then the catalog cache and email (plan 4b), then release images, backups, the load test and the deploy guide (plan 5, part A). Then a server simulated with Docker (plan of 2026-12-04), which replaces Part B of plan 5: the project will not go live.
+**Live at:** not deployed (showcase; tested against a simulated server)
 
 ## Stack
 
@@ -33,8 +33,8 @@ booking-platform/
   apps/api/            Fastify: src/{modules,plugins,config}, prisma/, Dockerfile
   apps/web/            Next.js: app/{t/[tenantSlug],login,dashboard,admin}, components, lib, e2e, Dockerfile
   packages/shared/     Zod schemas + types
-  ops/                 backup-pg.sh, restore-check.sh, test-backup.sh, k6/
-  docs/                BRIEF.md (approved recommendation), DEPLOY.md
+  ops/                 backup-pg.sh, restore-check.sh, test-backup.sh, k6/, sim/
+  docs/                BRIEF.md (approved recommendation), DEPLOY.md, TESTING.md
   docker-compose.yml  Caddyfile  .env.example
 ```
 Each `apps/api/src/modules/<name>/` holds `controller`, `service`, `repository`, `schemas`.
@@ -63,6 +63,9 @@ docker compose run --rm seed                             # first SUPER_ADMIN, af
 docker compose run --rm backup                           # one encrypted backup (settings in .env)
 ops/test-backup.sh                                       # backup and restore, against a running local stack
 k6 run ops/k6/booking-1000.js                            # load test; settings in the script, steps in docs/DEPLOY.md
+
+node ops/sim/run.mjs all                                 # a server simulated with Docker, see docs/TESTING.md
+node --test ops/sim/                                     # the simulation's own tests
 ```
 The journeys run against `E2E_BASE_URL` (default `http://localhost`) on a throwaway stack with the raised `RATE_LIMIT_*` values that `.github/workflows/ci.yml` writes, create their own businesses, and need `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` in the shell. Set `E2E_CHROMIUM_PATH` to use a browser already installed instead of `playwright install chromium`.
 Both seed commands read `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` (12 to 128 characters) from the shell or `.env`.
