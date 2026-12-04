@@ -477,6 +477,9 @@ async function withRaisedLimits(work) {
       'section 7: the usual limits are back',
       result.out,
     );
+    // What was sent under the raised limits stays counted for a minute: until then the usual
+    // limits refuse whatever this computer does next.
+    await sleep(61_000);
     check((await ready(120)) === '', 'the API answers again');
   }
 }

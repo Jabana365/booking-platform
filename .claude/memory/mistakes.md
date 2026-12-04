@@ -169,3 +169,9 @@
 **Root cause:** Caddy sets Go's memory target from its container's limit when it starts (`GOMEMLIMIT`, 90%): about 115 MB under the 128 MB limit. The https connections of 1,000 users need about 180 to 210 MB, which a Go program answers by collecting garbage almost without pause (inferred from the processor use, not profiled), and the container swapped. Raising the limit of the running container changed nothing, because the target is read at the start.
 **Fix:** `mem_limit: 256m` for `caddy`. Same load over https on a new simulated server (Apple M5, 2 cores, 4 GB): reads p95 59 ms, Caddy 6% of one processor, peak 208 MB, limit never reached.
 **Prevention:** Measure load over https, as the server runs. After changing a memory limit, recreate the container before measuring.
+
+## [2026-12-04] The usual limits refused whatever came right after a raised-limit step
+**Symptom:** In the simulation, the backup step stopped with `GET /api/auth/csrf answered 429` when it ran straight after the browser journeys.
+**Root cause:** The sliding window lives in Redis and outlasts the API's restart: what was sent while the limits were raised stays counted for a minute, and the usual limits then count it.
+**Fix:** `ops/sim/run.mjs` waits 61 s after putting the limits back.
+**Prevention:** After lowering a limit, wait a window before judging a refusal. Run the steps of a script in the order `all` runs them, not only one at a time.
