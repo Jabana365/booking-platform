@@ -10,7 +10,7 @@ import { request as httpsRequest } from 'node:https';
 import { arch, cpus, release as kernel, totalmem, type } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BLOCKS, forComputer, forServer, fromGuide, replace } from './guide.mjs';
+import { BLOCKS, forComputer, forServer, fromGuide, replace, restoreRules } from './guide.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const SIM = join(ROOT, 'ops/sim');
@@ -185,7 +185,8 @@ async function down() {
   ensureState();
   const others = (await volumes()).filter((name) => !ours(name)).sort();
   await must('docker', compose('down', '-v', '--remove-orphans'), { show: true });
-  await must('docker', ['compose', '-p', `${PROJECT}-restore`, 'down', '-v', '--remove-orphans']);
+  // Compose would otherwise read the `.env` beside the file, which is the user's.
+  await must('docker', ['compose', '-p', `${PROJECT}-restore`, '--env-file', '/dev/null', 'down', '-v', '--remove-orphans']);
   for (const entry of readdirSync(STATE)) {
     if (!KEPT.includes(entry)) rmSync(join(STATE, entry), { recursive: true, force: true });
   }
@@ -329,7 +330,8 @@ function printDifferences() {
   }
   console.log('  section 4: the tag is not pushed to GitHub; the same images are built here');
   console.log('  extra, section 1: the server is told to trust the registry, which speaks plain http');
-  console.log('  by hand in the guide: the restore settings are filled in; the first sign-in uses the API\n');
+  console.log('  by hand in the guide: the restore settings are filled in, the stand-in bucket by its address;');
+  console.log('    the first sign-in uses the API\n');
 }
 
 async function setup() {
@@ -366,18 +368,10 @@ async function setup() {
   const recipient = result.out.match(/age1[0-9a-z]{20,}/)?.[0];
   check(result.code === 0 && Boolean(recipient), 'section 3: a key pair for the backups is made here', result.out);
   const { STORE_KEY, STORE_SECRET } = storeKeys();
-  // By address, not by name: a name makes the S3 client look for `<bucket>.<name>`, which only a
-  // real storage service answers.
   const resolved = await must('docker', compose('exec', '-T', 'store', 'getent', 'ahostsv4', 'host.docker.internal'));
   const restore = join(CHECKOUT, '.env.restore');
-  writeFileSync(
-    restore,
-    readFileSync(restore, 'utf8')
-      .replace('host.docker.internal', resolved.split(/\s/)[0])
-      .replace('SPACES_KEY=\n', `SPACES_KEY=${STORE_KEY}\n`)
-      .replace('SPACES_SECRET=\n', `SPACES_SECRET=${STORE_SECRET}\n`)
-      .replace('BACKUP_SPACES_BUCKET=\n', 'BACKUP_SPACES_BUCKET=booking-backups\n'),
-  );
+  const rules = restoreRules({ address: resolved.split(/\s/)[0], key: STORE_KEY, secret: STORE_SECRET, bucket: 'booking-backups' });
+  writeFileSync(restore, replace(readFileSync(restore, 'utf8'), rules));
 
   const email = 'admin@example.com';
   const settings = exported({
@@ -740,8 +734,13 @@ async function drills() {
   await holds('after the API was killed');
 
   await inApp('docker compose stop redis');
+  const stillUp = (await inApp('docker compose ps --status running --services')).out.split('\n');
   const shown = await statuses();
-  check(shown === '200 200', 'with Redis stopped, the storefront and the tour page still answer', shown);
+  check(
+    stillUp.includes('api') && !stillUp.includes('redis') && shown === '200 200',
+    'with Redis stopped, the storefront and the tour page still answer',
+    `running: ${stillUp.join(' ')}\npages: ${shown}`,
+  );
   await inApp('docker compose start redis');
   await holds('after Redis was away');
 

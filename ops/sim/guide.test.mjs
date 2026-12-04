@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { BLOCKS, block, forComputer, forServer, fromGuide, replace } from './guide.mjs';
+import { BLOCKS, block, forComputer, forServer, fromGuide, replace, restoreRules } from './guide.mjs';
 
 const doc = `# Guide
 
@@ -106,4 +106,15 @@ test('runs the load test and the wipe of section 7, with the private certificate
   assert.match(fromGuide(guide, 'k6'), /BASE_URL=https:\/\/localhost /);
   assert.match(fromGuide(guide, 'names'), /from \\"Tenant\\"/);
   assert.match(fromGuide(guide, 'wipe'), /docker volume rm booking_pgdata\nsed -i /);
+});
+
+test('the restore settings are filled line by line, and a line the guide no longer has fails', () => {
+  const guide = readFileSync(join(import.meta.dirname, '../../docs/DEPLOY.md'), 'utf8');
+  const settings = fromGuide(guide, 'keys').match(/<<'EOF'\n([\s\S]*?\n)EOF\n/)[1];
+  const rules = restoreRules({ address: '192.0.2.7', key: 'k1', secret: 's1', bucket: 'b1' });
+  const filled = replace(settings, rules);
+  for (const line of ['SPACES_ENDPOINT=http://192.0.2.7:9900', 'SPACES_KEY=k1', 'SPACES_SECRET=s1', 'BACKUP_SPACES_BUCKET=b1']) {
+    assert.ok(filled.split('\n').includes(line), line);
+  }
+  assert.throws(() => replace(settings.replace('SPACES_SECRET=\n', ''), rules), /no longer says "SPACES_SECRET="/);
 });

@@ -43,6 +43,16 @@ const DOMAIN = ['example.com', 'localhost'];
 const OWN_AUTHORITY = ['curl -fsS https://', 'curl -fsSk https://'];
 const OWN_KEY = ['$HOME/booking-backup.key', '$SIM_KEY'];
 
+// What the guide leaves to be filled into the restore settings by hand. The store goes in by
+// address: a name makes the S3 client look for `<bucket>.<name>`, which only a real storage service
+// answers.
+export const restoreRules = ({ address, key, secret, bucket }) => [
+  ['host.docker.internal', address],
+  ['SPACES_KEY=\n', `SPACES_KEY=${key}\n`],
+  ['SPACES_SECRET=\n', `SPACES_SECRET=${secret}\n`],
+  ['BACKUP_SPACES_BUCKET=\n', `BACKUP_SPACES_BUCKET=${bucket}\n`],
+];
+
 export const BLOCKS = {
   // A container has no swap file of its own; the memory limit of the simulated server stands for it.
   server: { on: 'server', section: '1.', containing: 'fallocate', rules: [[SWAP, '']] },
