@@ -11,6 +11,7 @@ export default defineConfig(
     '**/src/generated/**',
     '**/next-env.d.ts',
     '.superpowers/**',
+    'ops/sim/.state/**',
   ]),
   js.configs.recommended,
   tseslint.configs.strict,

@@ -4,15 +4,28 @@
 //   node ops/sim/run.mjs <step...>     see STEPS at the end, or `all`
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { BLOCKS, forComputer, forServer, fromGuide } from './guide.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const SIM = join(ROOT, 'ops/sim');
 const STATE = join(SIM, '.state');
 const SSH_CONFIG = join(STATE, 'ssh_config');
+const CHECKOUT = join(STATE, 'checkout');
+const KEY = join(STATE, 'booking-backup.key');
+const ROOT_CERT = join(STATE, 'root.crt');
+const ADMIN = join(STATE, 'admin');
 const PROJECT = 'booking-sim';
+const SITE = 'https://localhost';
+// Where the server finds the stand-ins.
+const STORE = 'http://10.89.0.3:9000';
+const REGISTRY = '10.89.0.4:5000';
+const IMAGES = ['booking-web', 'booking-api', 'booking-migrate', 'booking-backup'];
+const APP = '/opt/booking-platform';
 // Kept by `down`: it holds figures, no key and no password.
 const KEPT = ['results.json'];
 
@@ -176,8 +189,239 @@ async function down() {
   check(after.join() === others.join(), 'every other volume is still there', `before ${others}\nafter ${after}`);
 }
 
-const STEPS = { up, down };
-const ALL = ['up', 'down'];
+const guide = () => readFileSync(join(ROOT, 'docs/DEPLOY.md'), 'utf8');
+const inApp = (script) => ssh('deploy', `cd ${APP}\n${script}`);
+const exported = (values) =>
+  Object.entries(values).map(([name, value]) => `export ${name}='${value}'\n`).join('');
+
+const storeKeys = () =>
+  Object.fromEntries(
+    readFileSync(join(STATE, 'compose.env'), 'utf8').trim().split('\n').map((line) => line.split('=')),
+  );
+
+// The guide's blocks for the user's own computer run in a copy of the repository.
+function computer(script, env = {}) {
+  return run('bash', ['-eo', 'pipefail', '-c', `exec 2>&1\n${forComputer(script)}`], {
+    cwd: CHECKOUT,
+    env: { ...process.env, ...env },
+  });
+}
+
+async function freshCheckout() {
+  rmSync(CHECKOUT, { recursive: true, force: true });
+  const head = (await must('git', ['rev-parse', 'HEAD'])).trim();
+  await must('git', ['clone', '--quiet', ROOT, CHECKOUT]);
+  await must('git', ['-C', CHECKOUT, 'checkout', '--quiet', head]);
+  return head.slice(0, 7);
+}
+
+// What the release workflow does on GitHub, for the registry of the simulation.
+async function release(tag) {
+  await must('git', ['-C', CHECKOUT, 'tag', '--force', tag]);
+  const unused = ['POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_DB', 'DATABASE_URL', 'REDIS_URL', 'JWT_ACCESS_SECRET', 'COOKIE_SECRET'];
+  const settings = join(CHECKOUT, '.env.release');
+  writeFileSync(
+    settings,
+    `SITE_ADDRESS=http://localhost\nAPP_ORIGIN=http://localhost\nIMAGE_PREFIX=localhost:5001/\nIMAGE_TAG=${tag}\n${unused.map((name) => `${name}=unused\n`).join('')}`,
+  );
+  const images = (what) =>
+    must('docker', ['compose', '-p', `${PROJECT}-build`, '--env-file', settings, '--profile', 'tools', what], { cwd: CHECKOUT });
+  await images('build');
+  await images('push');
+  const pushed = [];
+  for (const image of IMAGES) {
+    const { body } = await web(`http://localhost:5001/v2/${image}/tags/list`);
+    if (JSON.parse(body).tags?.includes(tag)) pushed.push(image);
+  }
+  check(pushed.length === IMAGES.length, `${tag}: the four images are in the registry`, pushed.join(' '));
+}
+
+// Stands for the server's `git clone` from GitHub.
+async function sendRepository() {
+  const bundle = join(STATE, 'repo.bundle');
+  await must('git', ['-C', CHECKOUT, 'bundle', 'create', bundle, 'HEAD', '--branches', '--tags']);
+  await must('scp', ['-q', '-F', SSH_CONFIG, bundle, 'root@sim:/srv/booking-platform.bundle']);
+  await ssh('root', 'chmod 644 /srv/booking-platform.bundle');
+}
+
+function web(address, { method = 'GET', headers = {}, body, ca } = {}) {
+  const send = address.startsWith('https:') ? httpsRequest : httpRequest;
+  return new Promise((done, fail) => {
+    const request = send(address, { method, headers, ca, timeout: 15_000 }, (response) => {
+      let text = '';
+      response.setEncoding('utf8').on('data', (chunk) => (text += chunk));
+      response.on('end', () => done({ status: response.statusCode, headers: response.headers, body: text }));
+    });
+    request.on('timeout', () => request.destroy(new Error(`no answer from ${address}`)));
+    request.on('error', fail);
+    request.end(body);
+  });
+}
+
+const site = (path, options = {}) => web(`${SITE}${path}`, { ...options, ca: readFileSync(ROOT_CERT) });
+
+// One caller of the site with its own cookies, as a browser would be.
+function visitor() {
+  const jar = new Map();
+  const set = [];
+  async function call(method, path, body) {
+    const headers = { origin: SITE };
+    if (method !== 'GET') {
+      headers['x-csrf-token'] = JSON.parse((await call('GET', '/api/auth/csrf')).body).csrfToken;
+    }
+    headers.cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const response = await site(path, { method, headers, body: body && JSON.stringify(body) });
+    for (const line of response.headers['set-cookie'] ?? []) {
+      set.push(line);
+      const [pair] = line.split(';');
+      jar.set(pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1));
+    }
+    if (response.status >= 400) throw new Error(`${method} ${path} answered ${response.status}`);
+    return response;
+  }
+  return { call, set };
+}
+
+const admin = () => JSON.parse(readFileSync(ADMIN, 'utf8'));
+
+// The guide: sign in, change the password on the account page.
+async function firstSignIn(email) {
+  const taken = await inApp("sed -n 's/^SUPERADMIN_BOOTSTRAP_PASSWORD=//p' .env");
+  const currentPassword = taken.out.trim();
+  const caller = visitor();
+  await caller.call('POST', '/api/auth/login', { email, password: currentPassword });
+  const password = randomBytes(18).toString('base64url');
+  await caller.call('POST', '/api/auth/password', { currentPassword, newPassword: password });
+  secretFile('admin', JSON.stringify({ email, password }));
+  check(true, 'the platform admin signs in with the bootstrap password and changes it');
+}
+
+function printDifferences() {
+  console.log('Where the guide is not followed to the letter:');
+  for (const [name, { section, rules }] of Object.entries(BLOCKS)) {
+    for (const [from, to] of rules) {
+      const short = (text) => JSON.stringify(text.trim().split('\n')[0] + (text.trim().includes('\n') ? ' …' : ''));
+      console.log(`  section ${section} ${name}: ${short(from)} -> ${to ? short(to) : 'left out'}`);
+    }
+  }
+  console.log('  section 4: the tag is not pushed to GitHub; the same images are built here');
+  console.log('  extra, section 1: the server is told to trust the registry, which speaks plain http');
+  console.log('  by hand in the guide: the restore settings are filled in; the first sign-in uses the API\n');
+}
+
+async function setup() {
+  printDifferences();
+  const head = await freshCheckout();
+  console.log(`building release-1 from ${head}`);
+  await release('release-1');
+  await sendRepository();
+
+  let result = await ssh('root', forServer(fromGuide(guide(), 'server')));
+  check(result.code === 0, 'section 1: the server is set up', result.out);
+  result = await ssh('deploy', 'id -un');
+  check(result.out.trim() === 'deploy', 'section 1: the deploy user signs in with the key', result.out);
+  result = await run('ssh', ['-F', SSH_CONFIG, '-o', 'PubkeyAuthentication=no', '-o', 'PreferredAuthentications=password,keyboard-interactive', 'deploy@sim', 'true']);
+  check(result.code !== 0 && result.out.includes('Permission denied (publickey)'), 'signing in over SSH with a password is refused', result.out);
+  result = await ssh('root', 'ufw status verbose');
+  const allowed = new Set([...result.out.matchAll(/^(\S+)(?: \(v6\))?\s+ALLOW IN/gm)].map(([, port]) => port));
+  check(
+    result.out.includes('Status: active') && result.out.includes('deny (incoming)') &&
+      [...allowed].sort().join() === '22/tcp,443/tcp,443/udp,80/tcp',
+    'the firewall lets in 22/tcp, 80/tcp, 443/tcp and 443/udp, and nothing else',
+    result.out,
+  );
+
+  result = await ssh('root', forServer(fromGuide(guide(), 'docker')));
+  check(result.code === 0, 'section 1: Docker is installed from its own repository', result.out);
+  result = await ssh('root', `printf '{"insecure-registries":["${REGISTRY}"]}\\n' > /etc/docker/daemon.json\nsystemctl restart docker`);
+  check(result.code === 0, 'extra: the server trusts the registry of the simulation', result.out);
+  result = await ssh('deploy', 'docker compose version');
+  check(result.code === 0, 'the deploy user runs Docker', result.out);
+
+  result = await computer(fromGuide(guide(), 'keys'), { SIM_KEY: KEY });
+  const recipient = result.out.match(/age1[0-9a-z]{20,}/)?.[0];
+  check(result.code === 0 && Boolean(recipient), 'section 3: a key pair for the backups is made here', result.out);
+  const { STORE_KEY, STORE_SECRET } = storeKeys();
+  const restore = join(CHECKOUT, '.env.restore');
+  writeFileSync(
+    restore,
+    readFileSync(restore, 'utf8')
+      .replace('SPACES_KEY=\n', `SPACES_KEY=${STORE_KEY}\n`)
+      .replace('SPACES_SECRET=\n', `SPACES_SECRET=${STORE_SECRET}\n`)
+      .replace('BACKUP_SPACES_BUCKET=\n', 'BACKUP_SPACES_BUCKET=booking-backups\n'),
+  );
+
+  const email = 'admin@example.com';
+  const settings = exported({
+    SIM_EMAIL: email,
+    SIM_STORE: STORE,
+    SIM_STORE_KEY: STORE_KEY,
+    SIM_STORE_SECRET: STORE_SECRET,
+    SIM_RECIPIENT: recipient,
+  });
+  result = await ssh('deploy', forServer(settings + fromGuide(guide(), 'clone') + fromGuide(guide(), 'release')));
+  check(
+    result.code === 0 && result.out.includes('images ok') && result.out.includes('"status":"ready"') && /200$/m.test(result.out),
+    'section 4: the first release is pulled, migrated, seeded and answering',
+    result.out,
+  );
+
+  result = await inApp('docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt');
+  writeFileSync(ROOT_CERT, result.out);
+  check(result.out.startsWith('-----BEGIN CERTIFICATE-----'), "Caddy's authority is copied here", result.out);
+  await firstSignIn(email);
+  result = await inApp(forServer(fromGuide(guide(), 'forget')));
+  check(result.code === 0, 'section 4: the bootstrap password is emptied', result.out);
+
+  await checkFromOutside();
+}
+
+async function checkFromOutside() {
+  let response = await web('http://localhost/');
+  check(
+    [301, 308].includes(response.status) && response.headers.location === `${SITE}/`,
+    'plain http is sent on to https',
+    `${response.status} ${response.headers.location}`,
+  );
+  response = await site('/api/ready');
+  check(response.status === 200, "the site is ready over https, trusted through Caddy's authority", response.body);
+  response = await site('/');
+  check(
+    response.status === 200 && /max-age=\d+/.test(response.headers['strict-transport-security'] ?? '') &&
+      (response.headers['alt-svc'] ?? '').includes('h3='),
+    'the front page comes with HSTS and offers HTTP/3',
+    `${response.status} ${JSON.stringify(response.headers)}`,
+  );
+
+  const caller = visitor();
+  await caller.call('POST', '/api/auth/login', admin());
+  for (const name of ['__Host-access', '__Host-csrf', '__Secure-refresh']) {
+    const line = caller.set.find((cookie) => cookie.startsWith(`${name}=`)) ?? '';
+    const attributes = line.slice(line.indexOf(';'));
+    check(
+      ['; Secure', '; HttpOnly', '; SameSite=Strict'].every((wanted) => attributes.includes(wanted)),
+      `${name} is Secure, HttpOnly and SameSite=Strict`,
+      attributes || 'not set',
+    );
+  }
+
+  let result = await inApp(
+    'stat -c %a .env\ngrep -c "^SUPERADMIN_BOOTSTRAP_PASSWORD=$" .env\ndocker compose exec -T api env | grep -c ^SUPERADMIN || true',
+  );
+  check(result.out.trim() === '600\n1\n0', 'the settings are private, and no bootstrap password is left in them or in the API', result.out);
+  result = await inApp("docker compose ps --format '{{.Service}} {{.Status}}'");
+  const lines = result.out.trim().split('\n').sort();
+  check(
+    lines.map((line) => line.split(' ')[0]).join() === 'api,caddy,db,redis,web' &&
+      lines.every((line) => / Up /.test(line) && (line.startsWith('caddy ') || line.includes('(healthy)'))),
+    'all five containers are up and healthy',
+    result.out,
+  );
+}
+
+const STEPS = { up, setup, down };
+const ALL = ['up', 'setup', 'down'];
 
 async function main(asked) {
   const wanted = asked.flatMap((name) => (name === 'all' ? ALL : [name]));
