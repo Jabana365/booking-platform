@@ -163,3 +163,9 @@
 **Root cause:** rclone's S3 backend creates the bucket before uploading unless told not to.
 **Fix:** `RCLONE_CONFIG_SPACES_NO_CHECK_BUCKET` on the `backup` service.
 **Prevention:** `ops/test-backup.sh` also backs up through the server's own settings to an S3 store (`rclone serve s3`) and looks at the requests sent.
+
+## [2026-12-04] Caddy spent most of a processor reclaiming memory under load
+**Symptom:** On the simulated server, 1,000 users over https missed the read target (p95 546 ms, and 2,829 ms in a second run) with both processors full. Caddy took 73 to 81% of one, against 8% in the earlier rehearsal over plain http.
+**Root cause:** Caddy sets Go's memory target from its container's limit when it starts (`GOMEMLIMIT`, 90%): about 115 MB under the 128 MB limit. The https connections of 1,000 users need about 180 to 210 MB, which a Go program answers by collecting garbage almost without pause (inferred from the processor use, not profiled), and the container swapped. Raising the limit of the running container changed nothing, because the target is read at the start.
+**Fix:** `mem_limit: 256m` for `caddy`. Same load over https on a new simulated server (Apple M5, 2 cores, 4 GB): reads p95 59 ms, Caddy 6% of one processor, peak 208 MB, limit never reached.
+**Prevention:** Measure load over https, as the server runs. After changing a memory limit, recreate the container before measuring.

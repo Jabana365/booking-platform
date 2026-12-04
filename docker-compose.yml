@@ -12,7 +12,8 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     logging: *logging
-    mem_limit: 128m
+    # A thousand visitors over https need about 180 MB for their connections.
+    mem_limit: 256m
     ports:
       - "80:80"
       - "443:443"
