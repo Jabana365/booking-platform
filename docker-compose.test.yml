@@ -27,3 +27,29 @@ services:
       interval: 1s
       timeout: 3s
       retries: 30
+
+  # Stands in for the photos bucket: S3 with keys on 9000, the same folder read-only and without keys
+  # on 9001, as a public bucket or a CDN in front of it would serve it. The reader keeps no listing
+  # cache, or it would not see what the S3 side has just written.
+  storage:
+    build:
+      context: .
+      dockerfile: ops/backup.Dockerfile
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p /data/booking-photos &&
+        (rclone serve http /data --addr :9001 --read-only --dir-cache-time 0s &) &&
+        exec rclone serve s3 /data --addr :9000 --auth-key test-photos-key,test-photos-secret
+        --allow-origin http://localhost:3000
+    ports:
+      - "127.0.0.1:59000:9000"
+      - "127.0.0.1:59001:9001"
+    tmpfs:
+      - /data:uid=70,gid=70
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9001/booking-photos/ && wget -q -S -O /dev/null http://127.0.0.1:9000/ 2>&1 | grep -q 'HTTP/'"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

@@ -543,3 +543,10 @@ Known limitations that are accepted for now.
 **Measured (Apple M5, 2 of its cores and 4 GB for the server, k6 on the same computer, 1,000 users, https):** reads p95 60 ms, writes p95 17 ms, 74,916 requests, none failed, 20 of the last 20 places booked; all 82 checks passed. Replaces the plain-http rehearsal above as the figure to quote.
 **Revisit when:** a real server is rented.
 
+
+## [2026-12-05] Photos: signed uploads with AWS's S3 client, public objects, a key of their own
+**Context:** Phase 2 tour photos (plan 2a); no real bucket is ever used.
+**Choice:** The API signs a PUT link (10 minutes, type and size signed, public-read in the signed query) for a key it chooses, and checks the stored object before a photo counts. Photos are public and browsers read them straight from `MEDIA_BASE_URL`; the web server neither resizes nor stores them. Requests go through `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`, pinned at 3.1180.0: the newest release was younger than pnpm's minimum release age, and installing it made pnpm write an exclusion list that would weaken that guard. Photos have their own `PHOTOS_*` key, never the backup key, because the API faces the internet. rclone's S3 server stands in for Spaces in tests, CI and the simulation, with a second rclone server reading the same folder without keys.
+**Alternatives considered:** Signing requests with `node:crypto` (security code to get exactly right); proxying uploads through the API (memory and bandwidth on a 4 GB server); resizing through Next (CPU on the web server under load); one key for photos and backups.
+**Trade-offs accepted:** About 3.4 MB of SDK. Phones get the full-size file (5 MB cap). The stand-in is checked to refuse a body larger, or of another type, than signed; Spaces itself is not tested.
+**Revisit when:** images need resizing, or the SDK has an advisory.

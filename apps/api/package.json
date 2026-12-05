@@ -16,6 +16,8 @@
     "seed": "prisma generate && tsx src/scripts/seed-superadmin.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1180.0",
+    "@aws-sdk/s3-request-presigner": "3.1180.0",
     "@booking/shared": "workspace:*",
     "@fastify/cookie": "11.1.5",
     "@fastify/cors": "11.4.3",

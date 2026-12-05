@@ -227,6 +227,64 @@ describe('sending email', () => {
   });
 });
 
+describe('photo storage', () => {
+  const photos = {
+    PHOTOS_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
+    PHOTOS_REGION: 'ams3',
+    PHOTOS_BUCKET: 'photos',
+    PHOTOS_KEY: 's3cretkey',
+    PHOTOS_SECRET: 's3cretsecret',
+    MEDIA_BASE_URL: 'https://media.example.com/photos',
+  };
+
+  it('is configured by all its settings together', () => {
+    expect(loadEnv({ ...base, ...photos }).storage).toEqual({
+      endpoint: 'https://ams3.digitaloceanspaces.com',
+      uploadEndpoint: 'https://ams3.digitaloceanspaces.com',
+      region: 'ams3',
+      bucket: 'photos',
+      key: 's3cretkey',
+      secret: 's3cretsecret',
+      mediaBaseUrl: 'https://media.example.com/photos',
+    });
+  });
+
+  it('may upload through another address than the API uses', () => {
+    const env = loadEnv({ ...base, ...photos, PHOTOS_UPLOAD_ENDPOINT: 'http://localhost:59000' });
+    expect(env.storage?.uploadEndpoint).toBe('http://localhost:59000');
+  });
+
+  it('is off when none is set, and empty counts as unset', () => {
+    expect(loadEnv(base).storage).toBeNull();
+    const empty = Object.fromEntries(Object.keys(photos).map((name) => [name, '']));
+    expect(loadEnv({ ...base, ...empty }).storage).toBeNull();
+  });
+
+  it.each(Object.keys(photos))('is refused without %s, printing no value', (name) => {
+    const run = () => loadEnv({ ...base, ...photos, [name]: '' });
+    expect(run).toThrow(/PHOTOS_\* and MEDIA_BASE_URL: set all or none/);
+    expect(run).not.toThrow(/s3cret/);
+  });
+
+  it.each([
+    ['PHOTOS_ENDPOINT', 'ftp://example.com'],
+    ['PHOTOS_ENDPOINT', 'https://example.com/path'],
+    ['PHOTOS_UPLOAD_ENDPOINT', 'example.com'],
+    ['MEDIA_BASE_URL', 'javascript:alert(1)'],
+    ['MEDIA_BASE_URL', 'https://media.example.com/photos/'],
+  ])('rejects %s=%s', (name, value) => {
+    expect(() => loadEnv({ ...base, ...photos, [name]: value })).toThrow(new RegExp(name));
+  });
+
+  it('has a 5 MB upload limit by default, within bounds', () => {
+    expect(loadEnv(base).UPLOAD_MAX_BYTES).toBe(5_242_880);
+    expect(loadEnv({ ...base, UPLOAD_MAX_BYTES: '20971520' }).UPLOAD_MAX_BYTES).toBe(20_971_520);
+    for (const value of ['0', '20971521', '1.5']) {
+      expect(() => loadEnv({ ...base, UPLOAD_MAX_BYTES: value })).toThrow(/UPLOAD_MAX_BYTES/);
+    }
+  });
+});
+
 describe('loadSeedEnv', () => {
   const seed = {
     DATABASE_URL: 'postgresql://u@localhost:5432/x',
