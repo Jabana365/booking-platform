@@ -14,6 +14,7 @@ import { NotSetUp } from '../../plugins/errors.js';
 import type { Storage } from '../../plugins/storage.js';
 import { writeAudit } from '../audit/repository.js';
 import { packageNotFound } from '../packages/service.js';
+import { catalogGroup } from '../storefront/service.js';
 import { PhotoRepository, UPLOAD_LIFETIME_MS } from './repository.js';
 
 const extensions: Record<string, string> = {
@@ -43,7 +44,7 @@ export function createPhotoService(
   storage: Storage | null,
   maxBytes: number,
 ) {
-  const changedCatalog = () => cache.forget(`catalog:${context.tenantId}`);
+  const changedCatalog = () => cache.forget(catalogGroup(context.tenantId));
 
   // Photos, like the rest of a tour, do not rely on the route guard alone.
   function ready(): Storage {

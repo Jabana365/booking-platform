@@ -9,6 +9,7 @@ import type {
 } from '@booking/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, describe, expect, it } from 'vitest';
+import { createCache } from '../src/plugins/cache.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createRedis } from '../src/plugins/redis.js';
 import { createPackage, createSlot } from './factories.js';
@@ -88,6 +89,18 @@ describe('the public catalog', () => {
   });
 
   // What shows that anything is cached at all: nothing in the app made these changes.
+  // A release that changes what is kept must not be handed what the one before it kept.
+  it('never serves a tour kept by the release before photos', async () => {
+    const app = await startApp(testStorage);
+    const { tenant } = await shop(app);
+    const before = createCache(redis, 300, () => undefined);
+    await before.read(`catalog:${tenant.id}`, 'list', async () => [{ slug: 'safari', title: 'Kept' }]);
+
+    const packages = await listed(app, tenant.slug);
+
+    expect(packages).toMatchObject([{ slug: 'safari', photos: [] }]);
+  });
+
   it('is not read from the database again for the next visitor', async () => {
     const app = await startApp();
     const { tenant, pkg } = await shop(app);

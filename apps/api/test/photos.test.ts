@@ -4,6 +4,7 @@ import { Redis } from 'ioredis';
 import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { sweepPhotos } from '../src/modules/photos/sweep.js';
+import { catalogGroup } from '../src/modules/storefront/service.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createStorage } from '../src/plugins/storage.js';
 import { createPackage } from './factories.js';
@@ -383,7 +384,7 @@ describe('tour photos', () => {
     const { tour, browser } = await tourOf(owner, tenant.id);
     const redis = new Redis(env.REDIS_URL);
     onTestFinished(() => redis.disconnect());
-    const generation = () => redis.get(`cache:gen:catalog:${tenant.id}`);
+    const generation = () => redis.get(`cache:gen:${catalogGroup(tenant.id)}`);
     const cleared: boolean[] = [];
     async function step<T>(run: () => Promise<T>): Promise<T> {
       const before = await generation();

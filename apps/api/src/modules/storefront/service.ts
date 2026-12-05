@@ -54,6 +54,10 @@ function toPublicSlot({ id, startsAt, capacity, booked }: Slot): PublicSlotDto {
 }
 
 // Tours may come from the cache. Dates and places left are always read from the database.
+// Raise the version whenever what is kept changes shape, so that values kept by the release before
+// are never read; they expire on their own.
+export const catalogGroup = (tenantId: string) => `catalog:v2:${tenantId}`;
+
 export function createCatalog(
   prisma: PrismaClient,
   scope: TenantScope,
@@ -79,7 +83,7 @@ export function createCatalog(
     );
   }
   const slots = new SlotRepository(prisma, scope);
-  const group = `catalog:${scope.tenantId}`;
+  const group = catalogGroup(scope.tenantId);
 
   async function published(slug: string) {
     const found = await cache.read(group, `package:${slug}`, async () => {

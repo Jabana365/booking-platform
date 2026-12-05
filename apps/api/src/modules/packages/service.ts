@@ -13,6 +13,7 @@ import type { Storage } from '../../plugins/storage.js';
 import { writeAudit } from '../audit/repository.js';
 import { PhotoRepository } from '../photos/repository.js';
 import { toPhotoDto } from '../photos/service.js';
+import { catalogGroup } from '../storefront/service.js';
 import { isDuplicate } from '../tenants/repository.js';
 import { PackageRepository } from './repository.js';
 
@@ -59,7 +60,7 @@ export function createPackageService(
     );
   }
   const one = async (found: Package) => (await withPhotos([found]))[0] as PackageDto;
-  const changedCatalog = () => cache.forget(`catalog:${context.tenantId}`);
+  const changedCatalog = () => cache.forget(catalogGroup(context.tenantId));
 
   // Prices and publishing do not rely on the route guard alone.
   function requireOwner(): void {
