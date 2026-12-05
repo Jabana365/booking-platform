@@ -1,12 +1,15 @@
 import {
   addPhoto,
   book,
+  connectStripe,
   expect,
   expectNoSidewaysScroll,
   newBusiness,
+  paidBooking,
   photosShown,
   png,
   signIn,
+  standin,
   test,
 } from './setup';
 
@@ -148,3 +151,60 @@ test('an upload that fails gives its place back, so the eighth photo can still b
   await expect(photos.getByText('8 of 8', { exact: true })).toBeVisible();
   await expect(photos.getByRole('alert')).toHaveCount(0);
 });
+
+test('the owner connects Stripe from settings', async ({ page }) => {
+  const business = await newBusiness();
+  await signIn(page, business.owner);
+  await page.goto('/dashboard/settings');
+  const payments = page.getByRole('region', { name: 'Payments' });
+  await expect(payments.getByText('Not connected')).toBeVisible();
+
+  await payments.getByRole('button', { name: 'Connect Stripe' }).click();
+  await page.getByRole('button', { name: 'Finish onboarding' }).click();
+
+  await expect(page).toHaveURL(/\/dashboard\/settings$/);
+  await expect(payments.getByText('Taking payments')).toBeVisible();
+  const { storefront } = await business.api<{ storefront: { paysOnline: boolean } }>(
+    'GET',
+    `/api/t/${business.slug}`,
+  );
+  expect(storefront.paysOnline).toBe(true);
+});
+
+test('cancelling a paid booking refunds it', async ({ page }) => {
+  const business = await newBusiness();
+  await connectStripe(business);
+  const id = await paidBooking(business);
+  await signIn(page, business.owner);
+  await page.goto(`/dashboard/bookings?booking=${id}`);
+  await expect(page.getByText('Payment: Paid')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('The payment is refunded in full')).toBeVisible();
+  await page.getByRole('button', { name: 'Yes, cancel it' }).click();
+
+  await expect(page.getByText('Payment: Refunded')).toBeVisible();
+  await page.goto(business.tourPath);
+  await expect(page.getByRole('link', { name: /10:00/ })).toContainText('10 places left');
+});
+
+test('a failed refund can be tried again', async ({ page }) => {
+  const business = await newBusiness();
+  const account = await connectStripe(business);
+  const id = await paidBooking(business);
+  await business.api('PATCH', `/api/tenant/bookings/${id}`, { status: 'CANCELLED' });
+  const { refunds } = await standin<{ refunds: { id: string }[] }>(
+    `/_test/refunds?account=${account}`,
+    'GET',
+  );
+  await standin(`/_test/fail-refund/${refunds.at(-1)?.id ?? ''}`);
+  await signIn(page, business.owner);
+  await page.goto(`/dashboard/bookings?booking=${id}`);
+  await expect(page.getByText('Payment: Refund failed')).toBeVisible();
+  await expect(page.getByText('expired_or_canceled_card')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Try refund again' }).click();
+
+  await expect(page.getByText('Payment: Refunded')).toBeVisible();
+});
+

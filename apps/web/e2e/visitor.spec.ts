@@ -1,13 +1,17 @@
+import type { Page } from '@playwright/test';
 import {
   addPhoto,
   book,
+  connectStripe,
   expect,
   expectNoSidewaysScroll,
   newBusiness,
   photosShown,
   signIn,
+  standin,
   test,
   unique,
+  type Business,
 } from './setup';
 
 test('a visitor books two places, and two fewer are left', async ({ page }) => {
@@ -188,3 +192,61 @@ test('a visitor sees the cover on the list and the gallery on the tour page', as
   ]);
   await expectNoSidewaysScroll(page);
 });
+
+// From the tour page to Stripe's, at a business that takes payment.
+async function goToPay(page: Page, business: Business) {
+  await page.goto(business.tourPath);
+  await page.getByRole('link', { name: /10:00/ }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByLabel('Name (required)').fill('Vera Visitor');
+  await page.getByLabel('Email (required)').fill(`vera-${unique()}@example.com`);
+  await page.getByRole('button', { name: 'Continue to payment' }).click();
+  await expect(page.getByRole('heading', { name: 'Checkout (stand-in)' })).toBeVisible();
+  return page.url();
+}
+
+test('a visitor pays and the booking is confirmed', async ({ page }) => {
+  const business = await newBusiness();
+  await connectStripe(business);
+  await goToPay(page, business);
+
+  await page.getByRole('button', { name: 'Pay' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Booking confirmed' })).toBeVisible();
+  await expect(page.getByText(/^[0-9A-Z]{8}$/)).toBeVisible();
+  await page.goto(business.tourPath);
+  await expect(page.getByRole('link', { name: /10:00/ })).toContainText('8 places left');
+});
+
+test('a visitor who backs out can pay the same checkout again', async ({ page }) => {
+  const business = await newBusiness();
+  await connectStripe(business);
+  const checkout = await goToPay(page, business);
+
+  await page.getByRole('link', { name: 'Back' }).click();
+  await expect(page.getByRole('heading', { name: 'Your payment has not arrived yet' })).toBeVisible();
+  await page.getByRole('link', { name: 'Pay now' }).click();
+
+  expect(page.url()).toBe(checkout);
+  await page.getByRole('button', { name: 'Pay' }).click();
+  await expect(page.getByRole('heading', { name: 'Booking confirmed' })).toBeVisible();
+  const { bookings } = await business.api<{ bookings: unknown[] }>('GET', '/api/tenant/bookings');
+  expect(bookings).toHaveLength(1);
+});
+
+test('a hold that runs out releases the places', async ({ page }) => {
+  const business = await newBusiness();
+  await connectStripe(business);
+  const checkout = await goToPay(page, business);
+  const sessionId = new URL(checkout).pathname.split('/').at(-1) ?? '';
+
+  await standin(`/_test/expire/${sessionId}`);
+
+  await page.goto(`/t/${business.slug}/booked?paid=${sessionId}`);
+  await expect(
+    page.getByRole('heading', { name: 'Not paid: the places were released' }),
+  ).toBeVisible();
+  await page.goto(business.tourPath);
+  await expect(page.getByRole('link', { name: /10:00/ })).toContainText('10 places left');
+});
+

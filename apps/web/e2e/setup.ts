@@ -145,6 +145,47 @@ export async function book(business: Business, customerName: string, partySize =
   });
 }
 
+// The Stripe stand-in, as a browser on this machine reaches it.
+const stripeOrigin = process.env.E2E_STRIPE_URL ?? 'http://127.0.0.1:12112';
+
+export async function standin<T = unknown>(path: string, method = 'POST'): Promise<T> {
+  const response = await fetch(new URL(path, stripeOrigin), { method, redirect: 'manual' });
+  const text = await response.text();
+  if (response.status >= 400) throw new Error(`${method} ${path} answered ${response.status}`);
+  return (text.startsWith('{') ? JSON.parse(text) : undefined) as T;
+}
+
+// The owner connects the business's Stripe account and finishes onboarding at the stand-in.
+// Answers the account's id, which the API never shows.
+export async function connectStripe(business: Business): Promise<string> {
+  const { url } = await business.api<{ url: string }>('POST', '/api/tenant/stripe/connect');
+  const onboarding = new URL(url).pathname;
+  await standin(onboarding);
+  await business.api('POST', '/api/tenant/stripe/refresh');
+  return onboarding.split('/').at(-1) ?? '';
+}
+
+// A visitor books two places in the morning and pays at the stand-in. Answers the booking's id
+// once Stripe's word has confirmed it.
+export async function paidBooking(business: Business) {
+  const { booking } = await client()<{
+    booking: { reference: string; payment: { sessionId: string } };
+  }>('POST', `/api/t/${business.slug}/bookings`, {
+    slotId: business.morning.id,
+    partySize: 2,
+    customerName: 'Paula Payer',
+    customerEmail: `paula-${unique()}@example.com`,
+  });
+  await standin(`/checkout/${booking.payment.sessionId}/pay`);
+  type Listed = { bookings: { id: string; reference: string; status: string }[] };
+  const listed = async () =>
+    (await business.api<Listed>('GET', '/api/tenant/bookings')).bookings.find(
+      ({ reference }) => reference === booking.reference,
+    );
+  await expect.poll(async () => (await listed())?.status).toBe('CONFIRMED');
+  return (await listed())?.id ?? '';
+}
+
 export async function signIn(page: Page, account: Account) {
   await page.goto('/login');
   await page.getByLabel('Email').fill(account.email);

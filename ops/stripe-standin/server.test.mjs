@@ -154,6 +154,10 @@ test('refunds a paid session and can report the refund failed', async () => {
   assert.match(refund.id, /^re_/);
   assert.equal(refund.status, 'succeeded');
 
+  const { json: listed } = await call('GET', '/_test/refunds?account=acct_shop');
+  assert.equal(listed.refunds.at(-1).id, refund.id);
+  assert.deepEqual((await call('GET', '/_test/refunds?account=acct_nobody')).json.refunds, []);
+
   await call('POST', `/_test/fail-refund/${refund.id}`);
   const failed = await event('refund.failed', refund.id);
   assert.equal(failed.account, 'acct_shop');

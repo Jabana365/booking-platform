@@ -35,9 +35,10 @@ jobs:
   stack:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    # Every compose command below, the backup test's included, also starts a stand-in photos bucket.
+    # Every compose command below, the backup test's included, also starts a stand-in photos bucket
+    # and a stand-in Stripe.
     env:
-      COMPOSE_FILE: docker-compose.yml:ops/storage-standin.yml
+      COMPOSE_FILE: docker-compose.yml:ops/storage-standin.yml:ops/stripe-standin.yml
     steps:
       - uses: actions/checkout@v7
       - name: Write a throwaway env file
@@ -65,6 +66,8 @@ jobs:
           PHOTOS_KEY=ci-photos-key
           PHOTOS_SECRET=ci-throwaway-photos-value-not-used-anywhere
           MEDIA_BASE_URL=http://127.0.0.1:59101/booking-photos
+          STRIPE_SECRET_KEY=sk_test_ci_standin
+          STRIPE_WEBHOOK_SECRET=whsec_ci_standin
           EOF
       - run: docker compose --profile tools build
       - run: docker compose run --rm migrate

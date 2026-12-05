@@ -205,6 +205,11 @@ export async function startStandin({ port = 12111, publicUrl, webhookUrl, webhoo
       if (request.method === 'POST' && path === '/_test/down') return (down = true), json(200, {});
       if (request.method === 'POST' && path === '/_test/up') return (down = false), json(200, {});
       if (request.method === 'GET' && path === '/_test/requests') return json(200, { requests });
+      // A connected account's refunds, oldest first: the API never shows Stripe's ids.
+      if (request.method === 'GET' && path === '/_test/refunds') {
+        const account = url.searchParams.get('account');
+        return json(200, { refunds: [...refunds.values()].filter((one) => one.account === account) });
+      }
       if (request.method === 'POST' && (match = /^\/_test\/(pay|expire)\/([\w]+)$/.exec(path))) {
         const session = sessions.get(match[2]);
         if (!session || session.status !== 'open') return json(409, { error: 'not open' });
