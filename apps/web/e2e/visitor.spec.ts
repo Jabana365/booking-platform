@@ -1,4 +1,14 @@
-import { book, expect, expectNoSidewaysScroll, newBusiness, signIn, test, unique } from './setup';
+import {
+  addPhoto,
+  book,
+  expect,
+  expectNoSidewaysScroll,
+  newBusiness,
+  photosShown,
+  signIn,
+  test,
+  unique,
+} from './setup';
 
 test('a visitor books two places, and two fewer are left', async ({ page }) => {
   const business = await newBusiness();
@@ -153,5 +163,28 @@ test('markup and a very long word are shown as text, without sideways scrolling'
 
   await signIn(page, business.owner);
   await expect(page.getByRole('link', { name: /<b>Bold Guest<\/b>/ })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+});
+
+test('a visitor sees the cover on the list and the gallery on the tour page', async ({ page }) => {
+  const business = await newBusiness();
+  for (const description of ['Harbour at dawn', 'Boats', 'Lighthouse']) {
+    await addPhoto(business, description);
+  }
+
+  await page.goto(`/t/${business.slug}`);
+  expect(await photosShown(page.getByRole('listitem').first())).toEqual([
+    { alt: 'Harbour at dawn', loaded: true },
+  ]);
+
+  await page.goto(business.tourPath);
+  const gallery = page.getByRole('list', { name: 'Photos of Harbour walk' });
+  await gallery.scrollIntoViewIfNeeded();
+  for (const image of await gallery.getByRole('img').all()) await image.scrollIntoViewIfNeeded();
+  expect(await photosShown(gallery)).toEqual([
+    { alt: 'Harbour at dawn', loaded: true },
+    { alt: 'Boats', loaded: true },
+    { alt: 'Lighthouse', loaded: true },
+  ]);
   await expectNoSidewaysScroll(page);
 });

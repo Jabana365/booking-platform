@@ -34,6 +34,9 @@ jobs:
   stack:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    # Every compose command below, the backup test's included, also starts a stand-in photos bucket.
+    env:
+      COMPOSE_FILE: docker-compose.yml:ops/storage-standin.yml
     steps:
       - uses: actions/checkout@v7
       - name: Write a throwaway env file
@@ -54,6 +57,13 @@ jobs:
           RATE_LIMIT_IP_PER_MIN=10000
           RATE_LIMIT_AUTH_PER_MIN=1000
           RATE_LIMIT_BOOKING_PER_MIN=1000
+          PHOTOS_ENDPOINT=http://storage:9000
+          PHOTOS_UPLOAD_ENDPOINT=http://127.0.0.1:59100
+          PHOTOS_REGION=us-east-1
+          PHOTOS_BUCKET=booking-photos
+          PHOTOS_KEY=ci-photos-key
+          PHOTOS_SECRET=ci-throwaway-photos-value-not-used-anywhere
+          MEDIA_BASE_URL=http://127.0.0.1:59101/booking-photos
           EOF
       - run: docker compose --profile tools build
       - run: docker compose run --rm migrate

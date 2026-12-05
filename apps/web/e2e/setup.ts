@@ -2,7 +2,7 @@
 // earlier run left behind. No credential is written down: the platform's own comes from the
 // environment, and the rest are made up on the spot.
 import { randomBytes } from 'node:crypto';
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
 
 const origin = process.env.E2E_BASE_URL ?? 'http://localhost';
 
@@ -96,10 +96,45 @@ export async function newBusiness(wanted: { name?: string; description?: string 
   );
   const [morning, afternoon] = slots;
   if (!morning || !afternoon) throw new Error('The dates were not created');
-  return { name, slug, owner, api, morning, afternoon, tourPath: `/t/${slug}/harbour-walk` };
+  const tourPath = `/t/${slug}/harbour-walk`;
+  return { name, slug, owner, api, morning, afternoon, tourId: tour.id, tourPath };
 }
 
 export type Business = Awaited<ReturnType<typeof newBusiness>>;
+
+// A one-pixel PNG, made here rather than downloaded.
+export const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+// As the dashboard does it: a signed upload straight to storage, then the API checks it.
+export async function addPhoto(business: Business, description: string) {
+  const base = `/api/tenant/packages/${business.tourId}/photos`;
+  const { photo, upload } = await business.api<{
+    photo: { id: string };
+    upload: { url: string; headers: Record<string, string> };
+  }>('POST', base, { contentType: 'image/png', bytes: png.length, description });
+  const sent = await fetch(upload.url, {
+    method: 'PUT',
+    headers: upload.headers,
+    body: Uint8Array.from(png),
+  });
+  if (!sent.ok) throw new Error(`The upload answered ${sent.status}`);
+  await business.api('POST', `${base}/${photo.id}/confirm`);
+}
+
+// Loaded, not only present: a photo whose address is refused shows nothing.
+export async function photosShown(scope: Locator) {
+  const images = scope.getByRole('img');
+  await expect(images.first()).toBeVisible();
+  return images.evaluateAll((all) =>
+    all.map((image) => {
+      const shown = image as HTMLImageElement;
+      return { alt: shown.alt, loaded: shown.complete && shown.naturalWidth > 0 };
+    }),
+  );
+}
 
 export async function book(business: Business, customerName: string, partySize = 2) {
   await client()('POST', `/api/t/${business.slug}/bookings`, {

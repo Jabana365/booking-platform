@@ -1,4 +1,13 @@
-import { book, expect, expectNoSidewaysScroll, newBusiness, signIn, test } from './setup';
+import {
+  book,
+  expect,
+  expectNoSidewaysScroll,
+  newBusiness,
+  photosShown,
+  png,
+  signIn,
+  test,
+} from './setup';
 
 test('the owner confirms a booking from its day, and finds it by name', async ({ page }) => {
   const business = await newBusiness();
@@ -49,4 +58,59 @@ test('the owner of another business sees none of it', async ({ page, expectedRef
   await page.getByLabel('Search by reference, name or email').fill('Private');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByText('No bookings match.')).toBeVisible();
+});
+
+test('the owner adds three photos, describes and reorders them, and removes one', async ({
+  page,
+}) => {
+  const business = await newBusiness();
+  await signIn(page, business.owner);
+  await page.goto(`/dashboard/tours?tour=${business.tourId}`);
+  const photos = page.getByRole('region', { name: 'Photos' });
+
+  for (const description of ['Harbour at dawn', 'Boats', 'Lighthouse']) {
+    await photos
+      .getByLabel('Photo', { exact: true })
+      .setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
+    await photos.getByRole('textbox', { name: 'Description' }).last().fill(description);
+    await photos.getByRole('button', { name: 'Add photo' }).click();
+    await expect(photos.getByRole('img', { name: description })).toBeVisible();
+  }
+  await expect(photos.getByText('3 of 8')).toBeVisible();
+
+  await photos.getByRole('button', { name: 'Move up: Lighthouse' }).click();
+  await expect(photos.getByRole('button', { name: 'Move down: Lighthouse' })).toBeEnabled();
+  const boats = photos.getByRole('listitem').filter({ has: page.getByRole('img', { name: 'Boats' }) });
+  await boats.getByRole('textbox', { name: 'Description' }).fill('Fishing boats');
+  await boats.getByRole('button', { name: 'Save description: Boats' }).click();
+  await photos.getByRole('button', { name: 'Remove: Harbour at dawn' }).click();
+
+  await expect(photos.getByText('2 of 8')).toBeVisible();
+  expect(await photosShown(photos)).toEqual([
+    { alt: 'Lighthouse', loaded: true },
+    { alt: 'Fishing boats', loaded: true },
+  ]);
+  await expect(photos.getByText('Cover photo')).toBeVisible();
+  await expectNoSidewaysScroll(page);
+
+  await page.goto(`/t/${business.slug}`);
+  expect(await photosShown(page.getByRole('listitem').first())).toEqual([
+    { alt: 'Lighthouse', loaded: true },
+  ]);
+});
+
+test('a photo of the wrong type is refused with a message', async ({ page }) => {
+  const business = await newBusiness();
+  await signIn(page, business.owner);
+  await page.goto(`/dashboard/tours?tour=${business.tourId}`);
+  const photos = page.getByRole('region', { name: 'Photos' });
+
+  await photos
+    .getByLabel('Photo', { exact: true })
+    .setInputFiles({ name: 'moving.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') });
+  await photos.getByRole('textbox', { name: 'Description' }).last().fill('A moving picture');
+  await photos.getByRole('button', { name: 'Add photo' }).click();
+
+  await expect(photos.getByRole('alert')).toHaveText('Choose a JPEG, PNG or WebP photo.');
+  await expect(photos.getByText('0 of 8')).toBeVisible();
 });
