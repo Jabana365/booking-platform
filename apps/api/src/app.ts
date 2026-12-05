@@ -68,6 +68,7 @@ export async function buildApp({
     prisma,
     cache,
     origin: env.APP_ORIGIN,
+    storage,
   });
 
   return app;

@@ -5,7 +5,7 @@ import { publicScope } from '../src/plugins/auth.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createPackage, createSlot, createTenant } from './factories.js';
 import { business, startApp } from './helpers.js';
-import { testDatabaseUrl } from './test-env.js';
+import { testDatabaseUrl, testStorage } from './test-env.js';
 
 const prisma = createPrisma(testDatabaseUrl, 5);
 afterAll(() => prisma.$disconnect());
@@ -25,6 +25,29 @@ const everyRoute = (slug: string) => [
   `${base(slug)}/packages`,
   `${base(slug)}/packages/safari`,
 ];
+
+async function photo(
+  tenantId: string,
+  packageId: string,
+  description: string,
+  position: number,
+  confirmed = true,
+) {
+  const key = `tenants/${tenantId}/tours/${packageId}/${randomUUID()}.jpg`;
+  await prisma.tourPhoto.create({
+    data: {
+      tenantId,
+      packageId,
+      key,
+      contentType: 'image/jpeg',
+      bytes: 64,
+      description,
+      position,
+      confirmedAt: confirmed ? new Date() : null,
+    },
+  });
+  return { url: `${testStorage.MEDIA_BASE_URL}/${key}`, description };
+}
 
 describe('publicScope', () => {
   // Prisma drops a filter whose value is undefined, which would open every tenant.
@@ -85,6 +108,7 @@ describe('the public storefront', () => {
         description: pkg.description,
         priceCents: pkg.priceCents,
         durationMinutes: null,
+        photos: [],
       },
     ]);
     for (const slug of [hidden.slug, 'no-such-package']) {
@@ -143,5 +167,54 @@ describe('the public storefront', () => {
     for (const url of everyRoute(tenant.slug)) {
       expect((await app.inject({ url: `${url}?tenantId=${tenant.id}` })).statusCode).toBe(400);
     }
+  });
+
+  describe('photos', () => {
+    const photosOf = async (app: Awaited<ReturnType<typeof startApp>>, slug: string) => {
+      const list = await app.inject({ url: `${base(slug)}/packages` });
+      const detail = await app.inject({ url: `${base(slug)}/packages/safari` });
+      return {
+        list: list.json<{ packages: PublicPackageDto[] }>().packages.map((one) => one.photos),
+        detail: detail.json<{ package: PublicPackageDto }>().package.photos,
+      };
+    };
+
+    it('a published tour lists its confirmed photos in order, with public addresses', async () => {
+      const app = await startApp(testStorage);
+      const { tenant, pkg } = await shop();
+      const second = await photo(tenant.id, pkg.id, 'Camels', 1);
+      const first = await photo(tenant.id, pkg.id, 'Dunes', 0);
+
+      expect(await photosOf(app, tenant.slug)).toEqual({
+        list: [[first, second]],
+        detail: [first, second],
+      });
+    });
+
+    it('never shows an upload not yet confirmed', async () => {
+      const app = await startApp(testStorage);
+      const { tenant, pkg } = await shop();
+      const shown = await photo(tenant.id, pkg.id, 'Dunes', 0);
+      await photo(tenant.id, pkg.id, 'Still uploading', 0, false);
+
+      expect(await photosOf(app, tenant.slug)).toEqual({ list: [[shown]], detail: [shown] });
+    });
+
+    it("never shows another business's photos", async () => {
+      const app = await startApp(testStorage);
+      const mine = await shop();
+      const theirs = await shop();
+      await photo(theirs.tenant.id, theirs.pkg.id, 'Theirs', 0);
+
+      expect(await photosOf(app, mine.tenant.slug)).toEqual({ list: [[]], detail: [] });
+    });
+
+    it('shows none without storage settings', async () => {
+      const app = await startApp();
+      const { tenant, pkg } = await shop();
+      await photo(tenant.id, pkg.id, 'Dunes', 0);
+
+      expect(await photosOf(app, tenant.slug)).toEqual({ list: [[]], detail: [] });
+    });
   });
 });

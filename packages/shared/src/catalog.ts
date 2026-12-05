@@ -170,7 +170,7 @@ export interface StorefrontDto {
 export type PublicPackageDto = Pick<
   PackageDto,
   'slug' | 'title' | 'description' | 'priceCents' | 'durationMinutes'
->;
+> & { photos: PublicPhotoDto[] };
 
 export interface PublicSlotDto {
   id: string;
