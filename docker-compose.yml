@@ -102,6 +102,10 @@ services:
       PHOTOS_SECRET: ${PHOTOS_SECRET:-}
       MEDIA_BASE_URL: ${MEDIA_BASE_URL:-}
       UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_API_URL: ${STRIPE_API_URL:-}
+      PLATFORM_FEE_BPS: ${PLATFORM_FEE_BPS:-}
     networks: [edge, data]
     depends_on:
       db:

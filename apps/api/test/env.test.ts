@@ -285,6 +285,44 @@ describe('photo storage', () => {
   });
 });
 
+describe('payments', () => {
+  const stripe = { STRIPE_SECRET_KEY: 'sk_test_s3cret', STRIPE_WEBHOOK_SECRET: 'whsec_s3cret' };
+
+  it('Stripe settings come together or not at all', () => {
+    expect(loadEnv({ ...base, ...stripe }).stripe).toEqual({
+      secretKey: 'sk_test_s3cret',
+      webhookSecret: 'whsec_s3cret',
+      feeBps: 0,
+    });
+    expect(loadEnv(base).stripe).toBeNull();
+    for (const name of Object.keys(stripe)) {
+      const run = () => loadEnv({ ...base, ...stripe, [name]: '' });
+      expect(run).toThrow(/STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET: set both or neither/);
+      expect(run).not.toThrow(/s3cret/);
+    }
+  });
+
+  it('may reach Stripe at the stand-in', () => {
+    const env = loadEnv({ ...base, ...stripe, STRIPE_API_URL: 'http://stripe:12111' });
+    expect(env.stripe?.apiUrl).toBe('http://stripe:12111');
+    expect(() => loadEnv({ ...base, ...stripe, STRIPE_API_URL: 'stripe:12111' })).toThrow(/STRIPE_API_URL/);
+  });
+
+  it.each(['sk_live_s3cret', 'rk_live_s3cret'])('a live key is refused: %s', (key) => {
+    const run = () => loadEnv({ ...base, ...stripe, STRIPE_SECRET_KEY: key });
+    expect(run).toThrow(/STRIPE_SECRET_KEY/);
+    expect(run).not.toThrow(/s3cret/);
+  });
+
+  it('PLATFORM_FEE_BPS defaults to 0 and stays within 0 and 10000', () => {
+    expect(loadEnv(base).PLATFORM_FEE_BPS).toBe(0);
+    expect(loadEnv({ ...base, ...stripe, PLATFORM_FEE_BPS: '250' }).stripe?.feeBps).toBe(250);
+    for (const value of ['-1', '10001', '2.5']) {
+      expect(() => loadEnv({ ...base, PLATFORM_FEE_BPS: value })).toThrow(/PLATFORM_FEE_BPS/);
+    }
+  });
+});
+
 describe('loadSeedEnv', () => {
   const seed = {
     DATABASE_URL: 'postgresql://u@localhost:5432/x',

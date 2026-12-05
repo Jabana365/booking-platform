@@ -48,6 +48,7 @@ function serviceUrl(...protocols: string[]) {
 const databaseUrl = serviceUrl('postgres:', 'postgresql:');
 
 // An address the API and browsers call, so a path would be dropped or misread by the S3 client.
+// Also where the Stripe stand-in is reached.
 const storageEndpoint = z.string().refine(
   (value) => {
     const url = URL.parse(value);
@@ -141,7 +142,25 @@ const schema = z.object({
   PHOTOS_SECRET: z.string().min(1).optional(),
   MEDIA_BASE_URL: mediaBaseUrl.optional(),
   UPLOAD_MAX_BYTES: z.coerce.number().int().min(1).max(20_971_520).default(5_242_880),
+  // Both or neither; without them every business takes requests, as before payments. Test mode only:
+  // the platform is a showcase and never takes real money.
+  STRIPE_SECRET_KEY: z
+    .string()
+    .refine((key) => !/^(sk|rk)_live_/.test(key), { message: 'must be a test-mode key' })
+    .optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // Only for the stand-in that tests, CI and the simulated server use instead of Stripe.
+  STRIPE_API_URL: storageEndpoint.optional(),
+  // The platform's share of each payment, in hundredths of a percent.
+  PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(10_000).default(0),
 });
+
+export interface StripeEnv {
+  secretKey: string;
+  webhookSecret: string;
+  apiUrl?: string;
+  feeBps: number;
+}
 
 export interface StorageEnv {
   endpoint: string;
@@ -167,7 +186,17 @@ const withStorage = schema.transform((env) => {
           mediaBaseUrl: env.MEDIA_BASE_URL,
         }
       : null;
-  return { ...env, storage };
+  const { STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_API_URL } = env;
+  const stripe: StripeEnv | null =
+    STRIPE_SECRET_KEY && STRIPE_WEBHOOK_SECRET
+      ? {
+          secretKey: STRIPE_SECRET_KEY,
+          webhookSecret: STRIPE_WEBHOOK_SECRET,
+          ...(STRIPE_API_URL && { apiUrl: STRIPE_API_URL }),
+          feeBps: env.PLATFORM_FEE_BPS,
+        }
+      : null;
+  return { ...env, storage, stripe };
 });
 
 // Everything the API reads, so that a test can hold the Compose file to it.
@@ -216,6 +245,9 @@ export function loadEnv(source: Source): Env {
   const photos = photoSettings.filter((name) => set[name] !== undefined).length;
   if (photos > 0 && photos < photoSettings.length) {
     problems.push('PHOTOS_* and MEDIA_BASE_URL: set all or none');
+  }
+  if ((set.STRIPE_SECRET_KEY === undefined) !== (set.STRIPE_WEBHOOK_SECRET === undefined)) {
+    problems.push('STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET: set both or neither');
   }
   return parse(withStorage, set, problems);
 }

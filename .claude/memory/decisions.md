@@ -550,3 +550,11 @@ Known limitations that are accepted for now.
 **Alternatives considered:** Signing requests with `node:crypto` (security code to get exactly right); proxying uploads through the API (memory and bandwidth on a 4 GB server); resizing through Next (CPU on the web server under load); one key for photos and backups.
 **Trade-offs accepted:** About 3.4 MB of SDK. Phones get the full-size file (5 MB cap). The stand-in is checked to refuse a body larger, or of another type, than signed; Spaces itself is not tested.
 **Revisit when:** images need resizing, or the SDK has an advisory.
+
+
+## [2026-12-05] Payments: Stripe Connect with v1 accounts, direct charges, one small interface
+**Context:** Phase 2 payments (plan 2b); everything in Stripe's test mode, the project never goes live.
+**Choice:** Each business connects its own Stripe account, created through the v1 Accounts API with controller properties (full Stripe dashboard, the business pays Stripe's fees, Stripe carries losses and collects requirements: what a "Standard" account was). Checkout Sessions, payments and refunds are made on that account (direct charges); the platform adds an application fee only when `PLATFORM_FEE_BPS` is above 0. All Stripe calls go through `apps/api/src/plugins/stripe.ts` (`stripe` 23.2.0, API version 2026-11-18.endive); live keys are refused at startup. A stand-in (`ops/stripe-standin/`) answers those calls and signs webhooks for tests, CI and the simulation.
+**Alternatives considered:** Accounts v2 (Stripe's docs: charges_enabled still needs v1, and v2 account events are thin events needing a second destination and another verification); one platform account taking every payment (rejected in the design); stripe-mock (no Checkout page, no webhooks, no state).
+**Trade-offs accepted:** v1 accounts may need moving to v2 one day. The stand-in is checked against the SDK's requests, not against Stripe itself; the run against Stripe's test mode is done by hand, once.
+**Revisit when:** Stripe retires v1 accounts for Connect, or the project goes live.

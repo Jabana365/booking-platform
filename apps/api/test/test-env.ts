@@ -14,3 +14,10 @@ export const testStorage = {
   PHOTOS_SECRET: 'test-photos-secret',
   MEDIA_BASE_URL: process.env.TEST_MEDIA_BASE_URL ?? 'http://127.0.0.1:59001/booking-photos',
 };
+
+// The Stripe stand-in in docker-compose.test.yml; no Stripe account is ever used by the tests.
+export const testStripe = {
+  STRIPE_SECRET_KEY: 'sk_test_standin',
+  STRIPE_WEBHOOK_SECRET: 'whsec_test_fake',
+  STRIPE_API_URL: process.env.TEST_STRIPE_API_URL ?? 'http://127.0.0.1:12111',
+};
