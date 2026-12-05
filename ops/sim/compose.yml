@@ -30,7 +30,8 @@ services:
       sim:
         ipv4_address: 10.89.0.2
 
-  # Stands in for the backup bucket: the S3 server that comes with rclone.
+  # Stands in for the backup and photos buckets: the S3 server that comes with rclone, with a key for
+  # each, and the photos read without keys on 9001, as a CDN would serve them.
   store:
     build:
       context: ../..
@@ -39,13 +40,19 @@ services:
     command:
       - sh
       - -c
-      - mkdir -p /tmp/s3/booking-backups && exec rclone serve s3 /tmp/s3 --addr :9000 --auth-key "$$STORE_KEY,$$STORE_SECRET"
+      - >-
+        mkdir -p /tmp/s3/booking-backups /tmp/s3/booking-photos &&
+        (rclone serve http /tmp/s3/booking-photos --addr :9001 --read-only --dir-cache-time 0s &) &&
+        exec rclone serve s3 /tmp/s3 --addr :9000 --auth-key "$$STORE_KEY,$$STORE_SECRET"
+        --auth-key "$$PHOTOS_KEY,$$PHOTOS_SECRET" --allow-origin https://localhost
     environment:
       STORE_KEY: ${STORE_KEY}
       STORE_SECRET: ${STORE_SECRET}
+      PHOTOS_KEY: ${PHOTOS_KEY}
+      PHOTOS_SECRET: ${PHOTOS_SECRET}
     # The base image declares a data volume; without this each run would leave a nameless one.
     tmpfs: [/var/lib/postgresql/data]
-    ports: ["127.0.0.1:9900:9000"]
+    ports: ["127.0.0.1:9900:9000", "127.0.0.1:9901:9001"]
     networks:
       sim:
         ipv4_address: 10.89.0.3

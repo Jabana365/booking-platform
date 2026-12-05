@@ -376,15 +376,15 @@ Until then tours have no photos, and the dashboard says photos are not set up.
    header, and nothing else.
 3. Create a key limited to that bucket, with read and write. Never the backup key: the API faces the
    internet, and the backup key can delete backups.
-4. On the server, set these in `.env`, then `docker compose up -d --no-build api web`:
+4. On the server, in the editor, set `PHOTOS_ENDPOINT` (`https://<region>.digitaloceanspaces.com`),
+   `PHOTOS_REGION`, `PHOTOS_BUCKET`, `PHOTOS_KEY` and `PHOTOS_SECRET` of that key, and
+   `MEDIA_BASE_URL`, the CDN address (`https://<photos bucket>.<region>.cdn.digitaloceanspaces.com`).
+   Then start the API and the web server again, so that both read them:
 
-```
-PHOTOS_ENDPOINT=https://<region>.digitaloceanspaces.com
-PHOTOS_REGION=<region>
-PHOTOS_BUCKET=<photos bucket>
-PHOTOS_KEY=<key id>
-PHOTOS_SECRET=<key secret>
-MEDIA_BASE_URL=https://<photos bucket>.<region>.cdn.digitaloceanspaces.com
+```bash
+cd /opt/booking-platform && nano .env   # set the photo settings
+docker compose up -d --wait --no-build api web
+curl -fsS https://example.com/api/ready
 ```
 
 5. Add a photo to a tour, and see it on the tour's public page.

@@ -104,11 +104,14 @@ const secretFile = (name, content) => {
 
 function ensureState() {
   mkdirSync(STATE, { recursive: true, mode: 0o700 });
-  if (!existsSync(join(STATE, 'compose.env'))) {
-    secretFile(
-      'compose.env',
-      `STORE_KEY=${randomBytes(12).toString('hex')}\nSTORE_SECRET=${randomBytes(24).toString('hex')}\n`,
-    );
+  const file = join(STATE, 'compose.env');
+  const kept = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  // Photos have a key of their own, as the guide asks; state from before photos gains one.
+  const missing = [
+    ['STORE_KEY', 12], ['STORE_SECRET', 24], ['PHOTOS_KEY', 12], ['PHOTOS_SECRET', 24],
+  ].filter(([name]) => !new RegExp(`^${name}=`, 'm').test(kept));
+  if (missing.length > 0) {
+    secretFile('compose.env', kept + missing.map(([name, size]) => `${name}=${randomBytes(size).toString('hex')}\n`).join(''));
   }
 }
 
@@ -329,6 +332,7 @@ function printDifferences() {
     }
   }
   console.log('  section 4: the tag is not pushed to GitHub; the same images are built here');
+  console.log('  section 9: browsers upload to and read photos from 127.0.0.1, the API reaches the same store by its address');
   console.log('  extra, section 1: the server is told to trust the registry, which speaks plain http');
   console.log('  by hand in the guide: the restore settings are filled in, the stand-in bucket by its address;');
   console.log('    the first sign-in uses the API\n');
@@ -394,6 +398,16 @@ async function setup() {
   await firstSignIn(email);
   result = await inApp(forServer(fromGuide(guide(), 'forget')));
   check(result.code === 0, 'section 4: the bootstrap password is emptied', result.out);
+
+  const photos = storeKeys();
+  result = await ssh('deploy', forServer(exported({
+    SIM_STORE: STORE,
+    SIM_UPLOAD: 'http://127.0.0.1:9900',
+    SIM_MEDIA: 'http://127.0.0.1:9901',
+    SIM_PHOTOS_KEY: photos.PHOTOS_KEY,
+    SIM_PHOTOS_SECRET: photos.PHOTOS_SECRET,
+  }) + fromGuide(guide(), 'photos')));
+  check(result.code === 0 && result.out.includes('"status":"ready"'), 'section 9: photos are turned on', result.out);
 
   await checkFromOutside();
 }
@@ -812,6 +826,7 @@ async function load() {
     const { samples, longestPause } = await stop();
     console.log(result.out.split('\n').filter((line) => /^(requests: |ok {2}|FAIL )|rush date/.test(line)).join('\n'));
     const met = check(result.code === 0, 'section 7: every threshold of the load test is met', result.out);
+    check(result.out.includes('3 photos added to every tour'), 'the load test runs with photos on every tour', result.out);
     // A computer that slept stops the users and the clock alike, and the figures mean nothing.
     const awake = check(longestPause < 30, 'the computer stayed awake through the load test', `nothing was seen for ${longestPause} s`);
     passed = met && awake;
