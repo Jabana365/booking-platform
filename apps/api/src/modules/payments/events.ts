@@ -3,6 +3,7 @@ import type { Cache } from '../../plugins/cache.js';
 import type { StripeEventInput } from '../../plugins/stripe.js';
 import { paid, settle, type CheckoutDeps } from './checkout.js';
 import { storeCharges } from './connect.js';
+import { refundFailedLater } from './refunds.js';
 import { findBusinessByAccount, PaymentRepository } from './repository.js';
 
 export interface EventDeps extends CheckoutDeps {
@@ -29,6 +30,9 @@ async function act(deps: EventDeps, event: StripeEventInput): Promise<void> {
     case 'checkout.session.completed':
     case 'checkout.session.expired':
       return sessionEnded(deps, event);
+    case 'refund.updated':
+    case 'refund.failed':
+      return refundChanged(deps, event);
     default:
       return;
   }
@@ -74,4 +78,15 @@ async function sessionEnded(deps: EventDeps, event: StripeEventInput): Promise<v
   }
   // An expired event may arrive after the session was paid: Stripe is asked what is true now.
   await settle(deps, scope, payment, { expire: false });
+}
+
+// Only a refund that failed after it was accepted changes anything; one that succeeded was
+// already counted as refunded.
+async function refundChanged(deps: EventDeps, event: StripeEventInput): Promise<void> {
+  if (event.object.status !== 'failed') return;
+  const business = await businessOf(deps, event);
+  const refundId = text(event.object.id);
+  if (!business || refundId === null) return;
+  const reason = text(event.object.failure_reason) ?? 'unknown';
+  await refundFailedLater(deps, publicScope(business.id), refundId, reason);
 }

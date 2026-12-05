@@ -87,6 +87,17 @@ export class PaymentRepository {
     });
   }
 
+  findByRefund(refundId: string) {
+    return this.db.payment.findFirst({ where: { tenantId: this.scope.tenantId, refundId } });
+  }
+
+  // How many times this was done to the payment, as the audit log tells it.
+  countAudited(id: string, action: string) {
+    return this.db.auditLog.count({
+      where: { tenantId: this.scope.tenantId, entityType: 'Payment', entityId: id, action },
+    });
+  }
+
   // Fields are picked one by one, so that nothing handed in can set the tenant or the status.
   create({ bookingId, stripeAccountId, amountCents, currency, feeCents, expiresAt }: NewPayment) {
     const tenantId = this.scope.tenantId;

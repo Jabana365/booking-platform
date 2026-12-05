@@ -11,8 +11,10 @@ import type {
 import type { z } from 'zod';
 import type { Payment, PrismaClient } from '../../generated/prisma/client.js';
 import type { TenantContext, TenantScope } from '../../plugins/auth.js';
+import { NotSetUp } from '../../plugins/errors.js';
 import { writeAudit } from '../audit/repository.js';
 import { HOLD_MS, startCheckout, type CheckoutDeps } from '../payments/checkout.js';
+import { cancelWithPayment, retryRefund } from '../payments/refunds.js';
 import { ConnectionRepository, PaymentRepository } from '../payments/repository.js';
 import { OutboxRepository } from '../email/repository.js';
 import {
@@ -45,7 +47,7 @@ const bookingNotFound = () => failure(404, 'Booking not found');
 export const sentOtherwise = () =>
   failure(422, 'This request was already sent with different details');
 
-export function toBookingDto({ slot, ...booking }: BookingRecord): BookingDto {
+export function toBookingDto({ slot, payment, ...booking }: BookingRecord): BookingDto {
   return {
     id: booking.id,
     reference: booking.reference,
@@ -64,7 +66,7 @@ export function toBookingDto({ slot, ...booking }: BookingRecord): BookingDto {
       packageId: slot.packageId,
       packageTitle: slot.package.title,
     },
-    payment: null,
+    payment,
   };
 }
 
@@ -217,9 +219,23 @@ export async function createBooking(
   };
 }
 
-// What a member of the business does with its bookings.
-export function createBookingService(prisma: PrismaClient, context: TenantContext) {
+// What a member of the business does with its bookings. A booking with a payment needs Stripe to
+// be cancelled, or to try a failed refund again.
+export function createBookingService(
+  prisma: PrismaClient,
+  context: TenantContext,
+  pay: CheckoutDeps | null = null,
+) {
   const repository = new BookingRepository(prisma, context);
+  const payments = () => {
+    if (pay === null) throw new NotSetUp('Payments are not set up');
+    return pay;
+  };
+  async function get(id: string): Promise<BookingDto> {
+    const found = await repository.find(id);
+    if (!found) throw bookingNotFound();
+    return toBookingDto(found);
+  }
 
   // One page of the list, newest first, narrowed by whatever is asked for.
   async function page(
@@ -255,10 +271,11 @@ export function createBookingService(prisma: PrismaClient, context: TenantContex
       return page({ text: q }, cursor, limit);
     },
 
-    async get(id: string): Promise<BookingDto> {
-      const found = await repository.find(id);
-      if (!found) throw bookingNotFound();
-      return toBookingDto(found);
+    get,
+
+    async retryRefund(id: string): Promise<BookingDto> {
+      await retryRefund(payments(), context, id);
+      return get(id);
     },
 
     async setStatus(
@@ -309,6 +326,12 @@ export function createBookingService(prisma: PrismaClient, context: TenantContex
       // Cancelling writes to the slot, so it queues with the slot's other writers.
       const target = await repository.find(id);
       if (!target) throw bookingNotFound();
+      // Money held or taken goes back first, or the session is closed: Stripe is asked outside
+      // any transaction, and while it waits nothing about the booking changes.
+      const settled = target.status === 'AWAITING_PAYMENT' || target.payment?.status === 'PAID';
+      if (target.payment !== null && settled) {
+        if (await cancelWithPayment(payments(), context, id)) return get(id);
+      }
       return inTurn(target.slotId, change);
     },
   };

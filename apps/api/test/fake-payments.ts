@@ -27,7 +27,7 @@ export function fakePayments() {
   });
   const accounts = new Map<string, { email: string; chargesEnabled: boolean }>();
   const sessions = new Map<string, FakeSession>();
-  const refunds = new Map<string, { accountId: string; paymentIntentId: string }>();
+  const refunds = new Map<string, { accountId: string; paymentIntentId: string; key: string }>();
   const remembered = new Map<string, unknown>();
   const fake = {
     accounts,
@@ -119,7 +119,7 @@ export function fakePayments() {
       if (fake.refuseRefund !== undefined) throw new PaymentRefused(fake.refuseRefund);
       return once(`refund|${accountId}|${key}`, () => {
         const refund = { id: id('re') };
-        refunds.set(refund.id, { accountId, paymentIntentId });
+        refunds.set(refund.id, { accountId, paymentIntentId, key });
         return refund;
       });
     },

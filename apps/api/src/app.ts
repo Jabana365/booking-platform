@@ -67,7 +67,7 @@ export async function buildApp({
     maxBytes: env.UPLOAD_MAX_BYTES,
   });
   await app.register(slotRoutes, { prefix: '/api', prisma });
-  await app.register(bookingRoutes, { prefix: '/api', prisma });
+  await app.register(bookingRoutes, { prefix: '/api', prisma, payments, origin: env.APP_ORIGIN });
   await app.register(inquiryRoutes, { prefix: '/api', prisma });
   await app.register(paymentRoutes, { prefix: '/api', prisma, cache, payments, origin: env.APP_ORIGIN });
   await app.register(storefrontRoutes, {

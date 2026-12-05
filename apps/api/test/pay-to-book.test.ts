@@ -276,7 +276,7 @@ describe('paying to book', () => {
     expect(row.status).toBe('CANCELLED');
     const intent = stripe.sessions.get(sessionId)?.paymentIntentId;
     const [refund] = [...stripe.refunds.entries()];
-    expect(refund?.[1]).toEqual({ accountId, paymentIntentId: intent });
+    expect(refund?.[1]).toEqual({ accountId, paymentIntentId: intent, key: `refund-${row.payment?.id}` });
     expect(row.payment).toMatchObject({
       status: 'REFUNDED',
       paymentIntentId: intent,

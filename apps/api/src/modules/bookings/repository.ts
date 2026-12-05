@@ -19,6 +19,8 @@ const include = {
   slot: {
     select: { id: true, startsAt: true, packageId: true, package: { select: { title: true } } },
   },
+  // What the business may see of the payment: never Stripe's ids.
+  payment: { select: { status: true, amountCents: true, currency: true, refundFailure: true } },
 } satisfies Prisma.BookingInclude;
 
 export type BookingRecord = Prisma.BookingGetPayload<{ include: typeof include }>;

@@ -125,6 +125,12 @@ export const bookingConfirmed = toCustomer(
   (name) => `Your booking with ${name} is confirmed.`,
 );
 
+export const bookingRefunded = toCustomer(
+  'Your booking was cancelled',
+  (name) =>
+    `Your booking with ${name} was cancelled. Your payment has been refunded in full; it may take a few days to reach your account.`,
+);
+
 export const bookingCancelled = toCustomer(
   'Your booking was cancelled',
   (name) => `Your booking with ${name} was cancelled. The places are no longer held for you.`,
