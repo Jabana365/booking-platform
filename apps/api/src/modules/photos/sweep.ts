@@ -6,7 +6,8 @@ import { UPLOAD_LIFETIME_MS } from './repository.js';
 const everyMs = 10 * 60_000;
 
 // Runs for every business, like the mail worker, so it reads the table directly. An upload whose file
-// cannot be removed stays for the next round.
+// cannot be removed stays for the next round. Refused and removed photos wait here too, past the
+// life of their upload link, so a file sent late with it is removed as well.
 export async function sweepPhotos({
   prisma,
   storage,
@@ -27,7 +28,7 @@ export async function sweepPhotos({
       const { count } = await tx.tourPhoto.deleteMany({
         where: { id: photo.id, tenantId: photo.tenantId, confirmedAt: null },
       });
-      if (count === 0) return;
+      if (count === 0 || photo.discardedAt !== null) return;
       await tx.auditLog.create({
         data: {
           tenantId: photo.tenantId,

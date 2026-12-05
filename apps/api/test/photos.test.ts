@@ -42,8 +42,9 @@ async function add(browser: Browser, tourId: string, description = 'Dunes at sun
   return confirmed.json<{ photo: PhotoDto }>().photo;
 }
 
+// The photos a tour still has; refused and removed ones wait hidden for the sweep.
 const rows = (packageId: string) =>
-  prisma.tourPhoto.findMany({ where: { packageId }, orderBy: { position: 'asc' } });
+  prisma.tourPhoto.findMany({ where: { packageId, discardedAt: null }, orderBy: { position: 'asc' } });
 
 function unconfirmed(tenantId: string, packageId: string, createdAt = new Date()) {
   return prisma.tourPhoto.create({
@@ -402,6 +403,37 @@ describe('tour photos', () => {
         { tenantId: tenant.id, actorUserId: owner.user.id, entityType: 'TourPhoto' },
       ]);
     }
+  });
+
+  // The signed link outlives the refusal or the removal; a file sent with it later must not stay.
+  it('a file sent after its upload was refused is removed by the sweep', async () => {
+    const { tenant, owner } = await business(await startApp(testStorage), prisma);
+    const { tour, browser } = await tourOf(owner, tenant.id);
+    const created = (await browser.send('POST', photosUrl(tour.id), photoInput())).json<PhotoUploadDto>();
+    const { key } = await prisma.tourPhoto.findUniqueOrThrow({ where: { id: created.photo.id } });
+    const refused = await browser.send('POST', `${photosUrl(tour.id)}/${created.photo.id}/confirm`);
+    expect(refused.statusCode).toBe(422);
+    expect((await uploadThrough(created.upload, jpeg())).ok).toBe(true);
+
+    await sweepPhotos({ prisma, storage, now: new Date(Date.now() + 61 * 60_000) });
+
+    expect(await storage.look(key)).toBeNull();
+    expect(await auditOf('photo.expired', created.photo.id)).toEqual([]);
+  });
+
+  it('a file sent again after its photo was removed is removed by the sweep', async () => {
+    const { tenant, owner } = await business(await startApp(testStorage), prisma);
+    const { tour, browser } = await tourOf(owner, tenant.id);
+    const created = (await browser.send('POST', photosUrl(tour.id), photoInput())).json<PhotoUploadDto>();
+    await uploadThrough(created.upload, jpeg());
+    await browser.send('POST', `${photosUrl(tour.id)}/${created.photo.id}/confirm`);
+    const { key } = await prisma.tourPhoto.findUniqueOrThrow({ where: { id: created.photo.id } });
+    expect((await browser.send('DELETE', `${photosUrl(tour.id)}/${created.photo.id}`)).statusCode).toBe(204);
+    expect((await uploadThrough(created.upload, jpeg())).ok).toBe(true);
+
+    await sweepPhotos({ prisma, storage, now: new Date(Date.now() + 61 * 60_000) });
+
+    expect(await storage.look(key)).toBeNull();
   });
 
   it('the sweep removes an unconfirmed upload after an hour, and its file', async () => {

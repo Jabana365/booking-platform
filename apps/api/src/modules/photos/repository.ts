@@ -33,6 +33,7 @@ export class PhotoRepository {
       where: {
         tenantId: this.scope.tenantId,
         packageId,
+        discardedAt: null,
         OR: [
           { confirmedAt: { not: null } },
           { createdAt: { gt: new Date(now.getTime() - UPLOAD_LIFETIME_MS) } },
@@ -49,7 +50,9 @@ export class PhotoRepository {
   }
 
   find(packageId: string, id: string) {
-    return this.db.tourPhoto.findFirst({ where: { id, packageId, tenantId: this.scope.tenantId } });
+    return this.db.tourPhoto.findFirst({
+      where: { id, packageId, tenantId: this.scope.tenantId, discardedAt: null },
+    });
   }
 
   listShown(packageIds: string[]) {
@@ -82,13 +85,18 @@ export class PhotoRepository {
 
   // Only while unconfirmed: a photo shown on the storefront goes through remove.
   discard(id: string) {
-    return this.db.tourPhoto.deleteMany({
+    return this.db.tourPhoto.updateMany({
       where: { id, tenantId: this.scope.tenantId, confirmedAt: null },
+      data: { discardedAt: new Date() },
     });
   }
 
+  // Hidden, not deleted: the sweep deletes the row once its upload link can no longer be used.
   remove(id: string) {
-    return this.db.tourPhoto.delete({ where: { id, tenantId: this.scope.tenantId } });
+    return this.db.tourPhoto.update({
+      where: { id, tenantId: this.scope.tenantId },
+      data: { confirmedAt: null, discardedAt: new Date() },
+    });
   }
 
   closeUp(packageId: string, after: number) {

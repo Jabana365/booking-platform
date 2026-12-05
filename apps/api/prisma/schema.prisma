@@ -245,6 +245,8 @@ model TourPhoto {
   description String
   position    Int
   confirmedAt DateTime? @db.Timestamptz(3)
+  // Refused or removed, kept until the sweep, since its signed link may still put a file back.
+  discardedAt DateTime? @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
