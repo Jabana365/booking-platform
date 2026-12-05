@@ -366,6 +366,29 @@ Until then everything works, and mail waits in the database; mail older than two
 3. `docker compose up -d --no-build api`. Mail of the last two days that is waiting goes out now.
 4. Make one booking with your own address, and see that it arrives.
 
+## 9. Turning photos on
+
+Until then tours have no photos, and the dashboard says photos are not set up.
+
+1. Create a Spaces bucket for photos, separate from the backups bucket, and turn on its CDN. Its
+   address is where browsers read photos.
+2. In the bucket's CORS settings, allow `PUT` from your site's origin, with the `Content-Type`
+   header, and nothing else.
+3. Create a key limited to that bucket, with read and write. Never the backup key: the API faces the
+   internet, and the backup key can delete backups.
+4. On the server, set these in `.env`, then `docker compose up -d --no-build api web`:
+
+```
+PHOTOS_ENDPOINT=https://<region>.digitaloceanspaces.com
+PHOTOS_REGION=<region>
+PHOTOS_BUCKET=<photos bucket>
+PHOTOS_KEY=<key id>
+PHOTOS_SECRET=<key secret>
+MEDIA_BASE_URL=https://<photos bucket>.<region>.cdn.digitaloceanspaces.com
+```
+
+5. Add a photo to a tour, and see it on the tour's public page.
+
 ## Not covered yet
 
 Nothing alerts you when a backup or the site fails: look at `/home/deploy/backup.log` and open the
