@@ -1,6 +1,10 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Prisma } from '../generated/prisma/client.js';
 import { LimiterUnavailable } from './limiter.js';
+import { StorageUnavailable } from './storage.js';
+
+// A feature switched off by its settings, such as photos: said plainly, not logged as a failure.
+export class NotSetUp extends Error {}
 
 const clientErrorCodes: Record<number, string> = {
   401: 'UNAUTHORIZED',
@@ -50,6 +54,15 @@ export function registerErrorHandlers(app: FastifyInstance): void {
       return reply
         .code(503)
         .send({ error: { code: 'UNAVAILABLE', message: 'The service is busy, please try again' } });
+    }
+    if (error instanceof NotSetUp) {
+      return reply.code(503).send({ error: { code: 'UNAVAILABLE', message: error.message } });
+    }
+    if (error instanceof StorageUnavailable) {
+      request.log.error({ err: error }, 'photo storage unavailable');
+      return reply.code(503).send({
+        error: { code: 'UNAVAILABLE', message: 'Photo storage did not answer, please try again' },
+      });
     }
     const status = error.statusCode ?? 500;
     if (status >= 400 && status < 500) {

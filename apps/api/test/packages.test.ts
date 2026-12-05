@@ -41,6 +41,7 @@ describe('managing packages', () => {
       durationMinutes: null,
       isPublished: false,
       createdAt: expect.any(String),
+      photos: [],
     });
     expect((await row(created.id)).tenantId).toBe(tenant.id);
     expect(await auditOf(created.id)).toMatchObject([

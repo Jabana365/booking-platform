@@ -170,3 +170,11 @@ export async function whileUncommitted<T>(
   );
   return { response: await pending, waited };
 }
+
+// What the browser does with a signed upload link.
+export async function uploadThrough(
+  upload: { url: string; headers: Record<string, string> },
+  body: Buffer,
+): Promise<Response> {
+  return fetch(upload.url, { method: 'PUT', headers: upload.headers, body: Uint8Array.from(body) });
+}

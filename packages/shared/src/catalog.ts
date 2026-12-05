@@ -146,6 +146,8 @@ export interface PackageDto {
   durationMinutes: number | null;
   isPublished: boolean;
   createdAt: string;
+  // Shown on the storefront, in order; the first is the cover.
+  photos: PhotoDto[];
 }
 
 export interface SlotDto {
