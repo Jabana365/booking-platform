@@ -34,13 +34,13 @@ export function paymentRoutes(app: FastifyInstance, { prisma, cache, payments, o
     stripe: await serviceFor(request).refresh(),
   }));
 
-  void app.register(webhookRoute, { prisma, cache, payments });
+  void app.register(webhookRoute, { prisma, cache, payments, origin });
 }
 
 // Its own plugin, so that only this route reads JSON as the bytes Stripe signed.
 async function webhookRoute(
   app: FastifyInstance,
-  { prisma, cache, payments }: Omit<Options, 'origin'>,
+  { prisma, cache, payments, origin }: Options,
 ): Promise<void> {
   // Stripe's events here are a few kilobytes.
   const bodyLimit = 256 * 1024;
@@ -58,7 +58,7 @@ async function webhookRoute(
       if (!(error instanceof BadSignature)) throw error;
       throw Object.assign(new Error('Bad signature'), { statusCode: 400 });
     }
-    await handleEvent({ prisma, cache, log: request.log }, event);
+    await handleEvent({ prisma, cache, payments, origin, log: request.log }, event);
     return { received: true };
   });
 }

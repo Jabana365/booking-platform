@@ -44,3 +44,82 @@ export class ConnectionRepository {
     return count === 1;
   }
 }
+
+export type NewPayment = Pick<
+  Prisma.PaymentUncheckedCreateInput,
+  'bookingId' | 'stripeAccountId' | 'amountCents' | 'currency' | 'feeCents' | 'expiresAt'
+>;
+
+type PaymentStatus = Prisma.PaymentGetPayload<object>['status'];
+
+// What a move may set besides the status. Never the tenant, the booking or the amount.
+interface Moved {
+  paymentIntentId?: string;
+  refundId?: string;
+  refundFailure?: string | null;
+}
+
+// A booking's payment. The tenant comes only from the scope given at construction.
+export class PaymentRepository {
+  constructor(
+    private readonly db: Db,
+    private readonly scope: TenantScope,
+  ) {}
+
+  private own(id: string) {
+    return { id, tenantId: this.scope.tenantId };
+  }
+
+  find(id: string) {
+    return this.db.payment.findUnique({ where: this.own(id) });
+  }
+
+  findByBooking(bookingId: string) {
+    const tenantId_bookingId = { tenantId: this.scope.tenantId, bookingId };
+    return this.db.payment.findUnique({ where: { tenantId_bookingId } });
+  }
+
+  // With the booking it pays for, as the visitor coming back from Stripe is told about it.
+  findBySession(checkoutSessionId: string) {
+    return this.db.payment.findFirst({
+      where: { tenantId: this.scope.tenantId, checkoutSessionId },
+      include: { booking: { select: { status: true, reference: true } } },
+    });
+  }
+
+  // Fields are picked one by one, so that nothing handed in can set the tenant or the status.
+  create({ bookingId, stripeAccountId, amountCents, currency, feeCents, expiresAt }: NewPayment) {
+    const tenantId = this.scope.tenantId;
+    return this.db.payment.create({
+      data: { tenantId, bookingId, stripeAccountId, amountCents, currency, feeCents, expiresAt },
+    });
+  }
+
+  // True only if this call stored it: a payment keeps the first session it was given.
+  async setSession(id: string, checkoutSessionId: string, checkoutUrl: string): Promise<boolean> {
+    const { count } = await this.db.payment.updateMany({
+      where: { ...this.own(id), checkoutSessionId: null },
+      data: { checkoutSessionId, checkoutUrl },
+    });
+    return count === 1;
+  }
+
+  // True only for the caller whose write took the payment out of the status it was read in.
+  async move(id: string, from: PaymentStatus, to: PaymentStatus, moved: Moved = {}) {
+    const { paymentIntentId, refundId, refundFailure } = moved;
+    const { count } = await this.db.payment.updateMany({
+      where: { ...this.own(id), status: from },
+      data: { status: to, paymentIntentId, refundId, refundFailure },
+    });
+    return count === 1;
+  }
+}
+
+// Holds whose time is up, of every business. Only the sweep uses it: nothing serving a request may.
+export function findHoldsPast(db: PrismaClient, before: Date, take: number) {
+  return db.payment.findMany({
+    where: { status: 'OPEN', expiresAt: { lt: before } },
+    orderBy: { expiresAt: 'asc' },
+    take,
+  });
+}

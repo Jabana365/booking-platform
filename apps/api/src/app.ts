@@ -76,7 +76,10 @@ export async function buildApp({
     cache,
     origin: env.APP_ORIGIN,
     storage,
-    paysOnline: payments !== null,
+    payments:
+      payments === null || env.stripe === null
+        ? null
+        : { client: payments, feeBps: env.stripe.feeBps },
   });
 
   return app;

@@ -1,55 +1,77 @@
-import type { FastifyBaseLogger } from 'fastify';
-import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
-import { publicScope } from '../../plugins/auth.js';
+import { publicScope, type TenantScope } from '../../plugins/auth.js';
 import type { Cache } from '../../plugins/cache.js';
 import type { StripeEventInput } from '../../plugins/stripe.js';
+import { paid, settle, type CheckoutDeps } from './checkout.js';
 import { storeCharges } from './connect.js';
-import { findBusinessByAccount } from './repository.js';
+import { findBusinessByAccount, PaymentRepository } from './repository.js';
 
-export interface EventDeps {
-  prisma: PrismaClient;
+export interface EventDeps extends CheckoutDeps {
   cache: Cache;
-  log: FastifyBaseLogger;
 }
 
-// What an event changed that is kept outside the database: cache groups to clear once committed.
-type Effect = (tx: Prisma.TransactionClient) => Promise<string[]>;
-
-// Stripe sends an event again until it is answered 200, and may send one twice anyway. An event is
-// recorded by id in the transaction that acts on it: one already recorded is not acted on again,
-// and one whose effect failed is not recorded, so that Stripe's next try acts on it.
+// Stripe sends an event again until it is answered 200, and may send one twice anyway. An event
+// already recorded is not acted on again, so news replayed late cannot undo what came after it.
+// It is recorded only once acted on, so that one whose effect failed is acted on when Stripe tries
+// again: every effect below changes nothing a second time, which also covers two copies at once.
 export async function handleEvent(deps: EventDeps, event: StripeEventInput): Promise<void> {
-  const effect = effectOf(deps, event);
-  const forget = await deps.prisma.$transaction(async (tx) => {
-    const { count } = await tx.stripeEvent.createMany({
-      data: [{ id: event.id, type: event.type, account: event.account }],
-      skipDuplicates: true,
-    });
-    return count === 0 ? [] : effect(tx);
+  if (await deps.prisma.stripeEvent.findUnique({ where: { id: event.id } })) return;
+  await act(deps, event);
+  await deps.prisma.stripeEvent.createMany({
+    data: [{ id: event.id, type: event.type, account: event.account }],
+    skipDuplicates: true,
   });
-  for (const group of forget) await deps.cache.forget(group);
 }
 
-function effectOf(deps: EventDeps, event: StripeEventInput): Effect {
+async function act(deps: EventDeps, event: StripeEventInput): Promise<void> {
   switch (event.type) {
     case 'account.updated':
-      return (tx) => accountUpdated(deps, tx, event);
+      return accountUpdated(deps, event);
+    case 'checkout.session.completed':
+    case 'checkout.session.expired':
+      return sessionEnded(deps, event);
     default:
-      return async () => [];
+      return;
   }
 }
 
-async function accountUpdated(
-  { log }: EventDeps,
-  tx: Prisma.TransactionClient,
-  event: StripeEventInput,
-): Promise<string[]> {
-  const business = event.account === null ? null : await findBusinessByAccount(tx, event.account);
-  if (!business) {
-    log.warn({ event: event.id, account: event.account }, 'Stripe event for an unknown account');
-    return [];
-  }
+// The verified event's account names the business, as the slug does on the storefront.
+async function businessOf({ prisma, log }: EventDeps, event: StripeEventInput) {
+  const business = event.account === null ? null : await findBusinessByAccount(prisma, event.account);
+  if (!business) log.warn({ event: event.id, account: event.account }, 'Stripe event for an unknown account');
+  return business;
+}
+
+async function accountUpdated(deps: EventDeps, event: StripeEventInput): Promise<void> {
+  const business = await businessOf(deps, event);
+  if (!business) return;
   const chargesEnabled = event.object.charges_enabled === true;
-  const changed = await storeCharges(tx, publicScope(business.id), chargesEnabled, null);
-  return changed ? [`business:${business.slug}`] : [];
+  const scope: TenantScope = publicScope(business.id);
+  const changed = await deps.prisma.$transaction((tx) => storeCharges(tx, scope, chargesEnabled, null));
+  if (changed) await deps.cache.forget(`business:${business.slug}`);
+}
+
+const text = (value: unknown) => (typeof value === 'string' ? value : null);
+
+// The payment is looked up within the business the event's account names, by the session's id,
+// and must be for the booking the session says it pays for.
+async function sessionEnded(deps: EventDeps, event: StripeEventInput): Promise<void> {
+  const business = await businessOf(deps, event);
+  if (!business) return;
+  const scope = publicScope(business.id);
+  const sessionId = text(event.object.id);
+  const payment = sessionId && (await new PaymentRepository(deps.prisma, scope).findBySession(sessionId));
+  const metadata = event.object.metadata as Record<string, unknown> | null | undefined;
+  if (!payment || text(metadata?.bookingId) !== payment.bookingId) {
+    deps.log.warn({ event: event.id, session: sessionId }, 'Stripe event for no payment of this business');
+    return;
+  }
+  const intent = text(event.object.payment_intent);
+  if (event.type === 'checkout.session.completed') {
+    if (event.object.payment_status === 'paid' && intent !== null) {
+      await paid(deps, scope, payment.id, intent);
+    }
+    return;
+  }
+  // An expired event may arrive after the session was paid: Stripe is asked what is true now.
+  await settle(deps, scope, payment, { expire: false });
 }

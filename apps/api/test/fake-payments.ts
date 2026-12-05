@@ -37,6 +37,8 @@ export function fakePayments() {
     down: false,
     // When set, refunds are refused with this message, as Stripe refuses one.
     refuseRefund: undefined as string | undefined,
+    // When set, starting a checkout is refused with this message.
+    refuseCheckout: undefined as string | undefined,
     // Runs just before a session is expired, as if something happened at Stripe meanwhile.
     beforeExpire: undefined as ((session: FakeSession) => void) | undefined,
   };
@@ -82,6 +84,7 @@ export function fakePayments() {
     },
     async startCheckout(start) {
       reachable('startCheckout');
+      if (fake.refuseCheckout !== undefined) throw new PaymentRefused(fake.refuseCheckout);
       return state(
         once(`checkout|${start.accountId}|${start.idempotencyKey}`, () => {
           const made: FakeSession = {

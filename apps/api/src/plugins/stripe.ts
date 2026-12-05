@@ -16,7 +16,8 @@ export interface CheckoutStart {
   expiresAt: Date;
   successUrl: string;
   cancelUrl: string;
-  customerEmail: string;
+  // Null once the customer has been erased.
+  customerEmail: string | null;
 }
 
 export interface CheckoutState {
@@ -145,7 +146,7 @@ export function createPayments(settings: StripeEnv): Payments {
                 },
               },
             ],
-            customer_email: start.customerEmail,
+            ...(start.customerEmail !== null && { customer_email: start.customerEmail }),
             expires_at: Math.floor(start.expiresAt.getTime() / 1000),
             metadata: { bookingId: start.bookingId, reference: start.reference },
             ...(start.feeCents > 0 && {
