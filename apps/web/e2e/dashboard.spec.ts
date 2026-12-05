@@ -1,4 +1,5 @@
 import {
+  addPhoto,
   book,
   expect,
   expectNoSidewaysScroll,
@@ -113,4 +114,37 @@ test('a photo of the wrong type is refused with a message', async ({ page }) => 
 
   await expect(photos.getByRole('alert')).toHaveText('Choose a JPEG, PNG or WebP photo.');
   await expect(photos.getByText('0 of 8')).toBeVisible();
+});
+
+test('an upload that fails gives its place back, so the eighth photo can still be added', async ({ page }) => {
+  const business = await newBusiness();
+  for (let n = 1; n <= 7; n += 1) await addPhoto(business, `Photo ${n}`);
+  await signIn(page, business.owner);
+  await page.goto(`/dashboard/tours?tour=${business.tourId}`);
+  const photos = page.getByRole('region', { name: 'Photos' });
+  const addOne = async (description: string) => {
+    await photos
+      .getByLabel('Photo', { exact: true })
+      .setInputFiles({ name: 'eighth.png', mimeType: 'image/png', buffer: png });
+    await photos.getByRole('textbox', { name: 'Description' }).last().fill(description);
+    await photos.getByRole('button', { name: 'Add photo' }).click();
+  };
+  // Only the upload to storage fails, once, as when the connection drops.
+  let dropped = false;
+  await page.route(
+    (url) => !url.pathname.startsWith('/api/'),
+    (route) => {
+      if (dropped || route.request().method() !== 'PUT') return route.fallback();
+      dropped = true;
+      return route.abort();
+    },
+  );
+
+  await addOne('Lost on the way');
+  await expect(photos.getByRole('alert')).toBeVisible();
+  await expect(photos.getByText('7 of 8', { exact: true })).toBeVisible();
+
+  await addOne('The eighth');
+  await expect(photos.getByText('8 of 8', { exact: true })).toBeVisible();
+  await expect(photos.getByRole('alert')).toHaveCount(0);
 });

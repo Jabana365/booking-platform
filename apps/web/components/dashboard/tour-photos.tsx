@@ -148,14 +148,20 @@ export function TourPhotos({ tour, onChanged }: { tour: PackageDto; onChanged: (
       bytes: file.size,
       description,
     });
-    let sent: Response;
     try {
-      sent = await fetch(link.url, { method: 'PUT', headers: link.headers, body: file });
-    } catch {
-      throw new Error('The photo could not be sent. Check your connection and try again.');
+      let sent: Response;
+      try {
+        sent = await fetch(link.url, { method: 'PUT', headers: link.headers, body: file });
+      } catch {
+        throw new Error('The photo could not be sent. Check your connection and try again.');
+      }
+      if (!sent.ok) throw new Error('The photo could not be stored. Please try again.');
+      await request('POST', `${base}/${photo.id}/confirm`);
+    } catch (error) {
+      // Gives the photo's place back now, rather than after the hour an unconfirmed upload holds it.
+      await request('DELETE', `${base}/${photo.id}`).catch(() => undefined);
+      throw error;
     }
-    if (!sent.ok) throw new Error('The photo could not be stored. Please try again.');
-    await request('POST', `${base}/${photo.id}/confirm`);
     setDescription('');
     if (picker.current) picker.current.value = '';
   }
