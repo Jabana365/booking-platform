@@ -7,6 +7,7 @@ import { createAuthService } from './modules/auth/service.js';
 import { bookingRoutes } from './modules/bookings/controller.js';
 import { inquiryRoutes } from './modules/inquiries/controller.js';
 import { packageRoutes } from './modules/packages/controller.js';
+import { paymentRoutes } from './modules/payments/controller.js';
 import { photoRoutes } from './modules/photos/controller.js';
 import { slotRoutes } from './modules/slots/controller.js';
 import { staffRoutes } from './modules/staff/controller.js';
@@ -18,16 +19,20 @@ import { frameworkError, registerErrorHandlers } from './plugins/errors.js';
 import { healthRoutes } from './plugins/health.js';
 import { registerSecurity } from './plugins/security.js';
 import { createStorage } from './plugins/storage.js';
+import { createPayments, type Payments } from './plugins/stripe.js';
 import { registerValidation } from './plugins/validation.js';
 
 export async function buildApp({
   env,
   prisma,
   redis,
+  payments: given,
 }: {
   env: Env;
   prisma: PrismaClient;
   redis: Redis;
+  // Tests hand in a fake; it is used only when Stripe is set up.
+  payments?: Payments;
 }): Promise<FastifyInstance> {
   const app = Fastify({
     logger: { level: env.LOG_LEVEL },
@@ -46,6 +51,7 @@ export async function buildApp({
     app.log.warn({ err: error }, 'catalog cache failed'),
   );
   const storage = env.storage === null ? null : createStorage(env.storage);
+  const payments = env.stripe === null ? null : (given ?? createPayments(env.stripe));
   await registerAuth(app, env, authService);
   // Caddy forwards /api/* unchanged, so the routes carry the prefix themselves.
   await app.register(healthRoutes, { prefix: '/api', prisma, redis });
@@ -63,12 +69,14 @@ export async function buildApp({
   await app.register(slotRoutes, { prefix: '/api', prisma });
   await app.register(bookingRoutes, { prefix: '/api', prisma });
   await app.register(inquiryRoutes, { prefix: '/api', prisma });
+  await app.register(paymentRoutes, { prefix: '/api', prisma, cache, payments, origin: env.APP_ORIGIN });
   await app.register(storefrontRoutes, {
     prefix: '/api',
     prisma,
     cache,
     origin: env.APP_ORIGIN,
     storage,
+    paysOnline: payments !== null,
   });
 
   return app;

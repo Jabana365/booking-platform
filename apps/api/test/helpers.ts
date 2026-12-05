@@ -7,6 +7,7 @@ import type { $Enums, Prisma, PrismaClient } from '../src/generated/prisma/clien
 import { hashPassword } from '../src/modules/auth/password.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createRedis } from '../src/plugins/redis.js';
+import type { Payments } from '../src/plugins/stripe.js';
 import { createTenant, createUser } from './factories.js';
 import { testDatabaseUrl, testRedisUrl } from './test-env.js';
 
@@ -29,11 +30,14 @@ export function testEnv(overrides: Record<string, string> = {}): Env {
 }
 
 // Closes itself when the calling test ends, so it must be called from inside a test.
-export async function startApp(overrides: Record<string, string> = {}): Promise<FastifyInstance> {
+export async function startApp(
+  overrides: Record<string, string> = {},
+  payments?: Payments,
+): Promise<FastifyInstance> {
   const env = testEnv(overrides);
   const prisma = createPrisma(env.DATABASE_URL, env.DB_POOL_MAX);
   const redis = createRedis(env.REDIS_URL);
-  const app = await buildApp({ env, prisma, redis });
+  const app = await buildApp({ env, prisma, redis, ...(payments && { payments }) });
   onTestFinished(async () => {
     await app.close();
     await prisma.$disconnect();

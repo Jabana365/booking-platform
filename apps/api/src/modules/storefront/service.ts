@@ -21,25 +21,39 @@ const SLOTS_A_MONTH = 1000;
 
 type Business = Awaited<ReturnType<typeof findActiveBusiness>>;
 
-// A suspended business is answered exactly like one that does not exist.
-function storefrontOf(business: Business): { scope: TenantScope; storefront: StorefrontDto } {
+// A suspended business is answered exactly like one that does not exist. Visitors pay only where
+// the platform takes payments at all and Stripe lets the business take charges.
+function storefrontOf(
+  business: Business,
+  paymentsOn: boolean,
+): { scope: TenantScope; storefront: StorefrontDto } {
   if (!business) throw Object.assign(new Error('Business not found'), { statusCode: 404 });
   // Field by field: whatever else is read about the business stays inside.
-  const { id, slug, name, timezone, currency, brandColor, logoUrl } = business;
-  const storefront = { slug, name, timezone, currency, brandColor, logoUrl, paysOnline: false };
-  return { scope: publicScope(id), storefront };
+  const { id, slug, name, timezone, currency, brandColor, logoUrl, chargesEnabled } = business;
+  // A profile kept by the release before has no chargesEnabled, and takes no payment.
+  const paysOnline = paymentsOn && chargesEnabled === true;
+  return {
+    scope: publicScope(id),
+    storefront: { slug, name, timezone, currency, brandColor, logoUrl, paysOnline },
+  };
 }
 
 // For taking a booking or a question: a business suspended a moment ago takes none, whatever a
 // cache still says.
-export async function resolveStorefront(prisma: PrismaClient, slug: string) {
-  return storefrontOf(await findActiveBusiness(prisma, slug));
+export async function resolveStorefront(prisma: PrismaClient, slug: string, paymentsOn: boolean) {
+  return storefrontOf(await findActiveBusiness(prisma, slug), paymentsOn);
 }
 
 // For showing a page.
-export async function showStorefront(prisma: PrismaClient, cache: Cache, slug: string) {
+export async function showStorefront(
+  prisma: PrismaClient,
+  cache: Cache,
+  slug: string,
+  paymentsOn: boolean,
+) {
   return storefrontOf(
     await cache.read(`business:${slug}`, 'profile', () => findActiveBusiness(prisma, slug)),
+    paymentsOn,
   );
 }
 
