@@ -57,6 +57,35 @@ services:
       sim:
         ipv4_address: 10.89.0.3
 
+  # Stands in for Stripe. Stripe sends its events to the site's address: here localhost:443 inside
+  # this container leads on to the server, whose certificate is from Caddy's own authority. Browsers
+  # reach its checkout and onboarding pages on 12112.
+  stripe:
+    build:
+      context: ../stripe-standin
+    image: booking-sim-stripe
+    command:
+      - sh
+      - -c
+      - >-
+        node -e 'const net = require("node:net");
+        net.createServer((inside) => { const out = net.connect(443, "10.89.0.2");
+        inside.pipe(out).pipe(inside); inside.on("error", () => out.destroy());
+        out.on("error", () => inside.destroy()); }).listen(443, "127.0.0.1")' &
+        exec node server.mjs
+    environment:
+      PORT: "12111"
+      PUBLIC_URL: http://127.0.0.1:12112
+      WEBHOOK_URL: https://localhost/api/stripe/webhook
+      WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+      NODE_OPTIONS: --dns-result-order=ipv4first
+      # Caddy's own authority is known only once the server is set up; this is a stand-in.
+      NODE_TLS_REJECT_UNAUTHORIZED: "0"
+    ports: ["127.0.0.1:12112:12111"]
+    networks:
+      sim:
+        ipv4_address: 10.89.0.5
+
   # Stands in for GitHub's image registry.
   registry:
     image: registry:2

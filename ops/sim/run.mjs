@@ -106,9 +106,10 @@ function ensureState() {
   mkdirSync(STATE, { recursive: true, mode: 0o700 });
   const file = join(STATE, 'compose.env');
   const kept = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  // Photos have a key of their own, as the guide asks; state from before photos gains one.
+  // Photos have a key of their own, as the guide asks; state from before photos or payments gains it.
   const missing = [
     ['STORE_KEY', 12], ['STORE_SECRET', 24], ['PHOTOS_KEY', 12], ['PHOTOS_SECRET', 24],
+    ['STRIPE_WEBHOOK_SECRET', 24],
   ].filter(([name]) => !new RegExp(`^${name}=`, 'm').test(kept));
   if (missing.length > 0) {
     secretFile('compose.env', kept + missing.map(([name, size]) => `${name}=${randomBytes(size).toString('hex')}\n`).join(''));
@@ -333,6 +334,7 @@ function printDifferences() {
   }
   console.log('  section 4: the tag is not pushed to GitHub; the same images are built here');
   console.log('  section 9: browsers upload to and read photos from 127.0.0.1, the API reaches the same store by its address');
+  console.log('  section 10: a stand-in Stripe, which the API reaches by its address; the endpoint and Connect need no setting up');
   console.log('  extra, section 1: the server is told to trust the registry, which speaks plain http');
   console.log('  by hand in the guide: the restore settings are filled in, the stand-in bucket by its address;');
   console.log('    the first sign-in uses the API\n');
@@ -408,6 +410,13 @@ async function setup() {
     SIM_PHOTOS_SECRET: photos.PHOTOS_SECRET,
   }) + fromGuide(guide(), 'photos')));
   check(result.code === 0 && result.out.includes('"status":"ready"'), 'section 9: photos are turned on', result.out);
+
+  result = await ssh('deploy', forServer(exported({
+    SIM_STRIPE_KEY: 'sk_test_sim_standin',
+    SIM_STRIPE_SECRET: storeKeys().STRIPE_WEBHOOK_SECRET,
+    SIM_STRIPE: 'http://10.89.0.5:12111',
+  }) + fromGuide(guide(), 'payments')));
+  check(result.code === 0 && result.out.includes('"status":"ready"'), 'section 10: payments are turned on', result.out);
 
   await checkFromOutside();
 }

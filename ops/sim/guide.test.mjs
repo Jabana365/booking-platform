@@ -136,3 +136,20 @@ test('turns photos on with the stand-in bucket, which browsers reach at another 
     assert.ok(script.includes(line), line);
   }
 });
+
+test('turns payments on with the stand-in Stripe, which the API reaches by its address', () => {
+  const guide = readFileSync(join(import.meta.dirname, '../../docs/DEPLOY.md'), 'utf8');
+  const script = fromGuide(guide, 'payments');
+
+  assert.doesNotMatch(script, /nano/);
+  for (const line of [
+    'fill STRIPE_SECRET_KEY "$SIM_STRIPE_KEY"',
+    'fill STRIPE_WEBHOOK_SECRET "$SIM_STRIPE_SECRET"',
+    'fill STRIPE_API_URL "$SIM_STRIPE"',
+    'fill PLATFORM_FEE_BPS 250',
+    'docker compose up -d --wait --no-build api web',
+    'curl -fsSk https://localhost/api/ready',
+  ]) {
+    assert.ok(script.includes(line), line);
+  }
+});

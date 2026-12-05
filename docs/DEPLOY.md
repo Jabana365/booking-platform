@@ -389,6 +389,34 @@ curl -fsS https://example.com/api/ready
 
 5. Add a photo to a tour, and see it on the tour's public page.
 
+## 10. Turning payments on
+
+Until then every business takes booking requests, which it confirms by hand. With payments on, a
+business that connects its own Stripe account has visitors pay when they book; one that does not
+goes on taking requests. Test mode only: the API refuses a live key.
+
+1. In Stripe, in test mode, copy the secret key (`sk_test_...`) from the API keys page.
+2. Turn on Connect for that account. Businesses connect their own Standard accounts from their
+   settings, and are paid into them directly.
+3. Add a webhook endpoint at `https://example.com/api/stripe/webhook` that listens to events on
+   **connected accounts**, and choose these five: `account.updated`, `checkout.session.completed`,
+   `checkout.session.expired`, `refund.updated` and `refund.failed`. Copy its signing secret
+   (`whsec_...`).
+4. On the server, in the editor, set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and
+   `PLATFORM_FEE_BPS`, the platform's share of each payment in hundredths of a percent (`250` is
+   2.5%; `0` takes nothing). Leave `STRIPE_API_URL` empty: it is for the stand-in that tests use.
+   Then start the API and the web server again, so that both read them:
+
+```bash
+cd /opt/booking-platform && nano .env   # set the payment settings
+docker compose up -d --wait --no-build api web
+curl -fsS https://example.com/api/ready
+```
+
+5. As a business owner, connect Stripe from the settings, and finish Stripe's onboarding with its
+   test details. Book a tour on the public page, and pay with the card `4242 4242 4242 4242`. The
+   booking shows as paid in the dashboard; cancel it, and it shows as refunded.
+
 ## Not covered yet
 
 Nothing alerts you when a backup or the site fails: look at `/home/deploy/backup.log` and open the

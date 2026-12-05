@@ -44,7 +44,8 @@ else leaves the computer, and email stays off.
 |---|---|
 | server: Ubuntu 24.04 with `systemd`, SSH, cron and its own Docker, held to 2 processors and 4 GB | the rented server |
 | registry | GitHub's image registry |
-| store: the S3 server that comes with rclone | the backup bucket |
+| store: the S3 server that comes with rclone | the backup and photos buckets |
+| stripe: the stand-in in `ops/stripe-standin` | Stripe: its API, checkout and onboarding pages, and its events |
 
 The computer plays the person deploying: it reaches the server by SSH and over `https`, holds the
 private backup key and generates the load. The commands run on the server are the code blocks of
@@ -116,6 +117,9 @@ at 208 MB. The earlier rehearsal had not shown this: it ran over plain `http`.
   copy.
 - Images are built on this computer, for its processor, instead of by GitHub.
 - The bucket has one key pair, so the separate read and write keys of the guide are not tried.
+- Stripe is a stand-in that the API reaches by its address. It sends its events to the site's name
+  over `https`, without checking Caddy's certificate, and has no webhook endpoint or Connect to set
+  up.
 - The first sign-in uses the API instead of the browser, and the restore settings are filled in by the
   script.
 - Its processor cores are faster than a rented server's, and the load generator shares the computer.
@@ -123,4 +127,4 @@ at 208 MB. The earlier rehearsal had not shown this: it ran over plain `http`.
 ## What it does not show
 
 How fast a rented server would be. Real DNS and a public certificate, a provider's firewall, a real
-bucket, real email, GitHub's release workflow and IPv6. The simulation does not run in CI.
+bucket, real email, real Stripe, GitHub's release workflow and IPv6. The simulation does not run in CI.
