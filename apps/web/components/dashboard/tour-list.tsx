@@ -8,6 +8,7 @@ import { DateList } from '@/components/dashboard/date-list';
 import { useSession } from '@/components/dashboard/session';
 import { StatusBadge, tourStatus } from '@/components/dashboard/status-badge';
 import { TourForm } from '@/components/dashboard/tour-form';
+import { TourPhotos } from '@/components/dashboard/tour-photos';
 import { LoadFailure, words } from '@/components/load-failure';
 import { Loading } from '@/components/loading';
 import { Problem } from '@/components/problem';
@@ -86,6 +87,7 @@ function Tour({ tour, onChanged }: { tour: PackageDto; onChanged: () => void }) 
           </div>
         </section>
       )}
+      {owner && <TourPhotos tour={tour} onChanged={onChanged} />}
       <DateList tourId={tour.id} />
     </div>
   );

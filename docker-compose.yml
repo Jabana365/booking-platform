@@ -46,6 +46,9 @@ services:
     environment:
       API_INTERNAL_URL: http://api:4000
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN in .env}
+      # The page's content policy lets browsers load and upload photos there.
+      MEDIA_BASE_URL: ${MEDIA_BASE_URL:-}
+      PHOTOS_UPLOAD_ENDPOINT: ${PHOTOS_UPLOAD_ENDPOINT:-${PHOTOS_ENDPOINT:-}}
     networks:
       edge:
         # Fixed too: the API believes it about the visitor whose page it is reading for.

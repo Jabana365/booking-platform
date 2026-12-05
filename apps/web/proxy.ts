@@ -3,7 +3,10 @@ import { contentSecurityPolicy } from './lib/csp';
 
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
-  const policy = contentSecurityPolicy(nonce, process.env.NODE_ENV === 'development');
+  const policy = contentSecurityPolicy(nonce, process.env.NODE_ENV === 'development', {
+    media: process.env.MEDIA_BASE_URL,
+    upload: process.env.PHOTOS_UPLOAD_ENDPOINT || process.env.PHOTOS_ENDPOINT,
+  });
   const headers = new Headers(request.headers);
   // Next reads the nonce out of the request's policy and puts it on the scripts it renders.
   headers.set('content-security-policy', policy);

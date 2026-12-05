@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from '@/components/storefront/link';
 import { Calendar } from '@/components/storefront/calendar';
+import { Gallery } from '@/components/storefront/gallery';
 import { Party } from '@/components/storefront/party';
 import { SummaryBar } from '@/components/storefront/summary-bar';
 import { Times } from '@/components/storefront/times';
@@ -60,6 +61,7 @@ export default async function TourPage({ params, searchParams }: Props) {
             ← All tours
           </Link>
           <h1 className="text-3xl font-bold">{tour.title}</h1>
+          <Gallery photos={tour.photos} title={tour.title} />
           <p>
             <strong className="text-xl">{money(tour.priceCents, business.currency)}</strong>{' '}
             <span className="text-ink-muted">

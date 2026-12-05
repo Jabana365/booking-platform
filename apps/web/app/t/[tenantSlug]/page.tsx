@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import Link from '@/components/storefront/link';
 import { buttonVariants } from '@/components/ui/button';
 import { card } from '@/components/ui/card';
@@ -30,7 +31,20 @@ export default async function ToursPage({ params }: Props) {
       <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {tours.map((tour) => (
           <li key={tour.slug} className={cn(card, 'flex flex-col overflow-hidden')}>
-            <div aria-hidden className="h-2 bg-brand" />
+            {tour.photos[0] ? (
+              <div className="relative aspect-[4/3] bg-off">
+                <Image
+                  src={tour.photos[0].url}
+                  alt={tour.photos[0].description}
+                  fill
+                  unoptimized
+                  sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+                  className="object-cover"
+                />
+              </div>
+            ) : (
+              <div aria-hidden className="h-2 bg-brand" />
+            )}
             <div className="flex grow flex-col gap-3.5 p-5">
               <h2 className="text-xl font-bold">{tour.title}</h2>
               <p className="line-clamp-3 grow text-ink-muted">{tour.description}</p>
