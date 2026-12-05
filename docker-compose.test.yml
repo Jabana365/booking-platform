@@ -53,3 +53,11 @@ services:
       interval: 1s
       timeout: 3s
       retries: 30
+
+  # Stands in for Stripe: the API's own Stripe client is tested against it. Sends no webhooks here;
+  # the API's tests sign their own events.
+  stripe:
+    build:
+      context: ops/stripe-standin
+    ports:
+      - "127.0.0.1:12111:12111"

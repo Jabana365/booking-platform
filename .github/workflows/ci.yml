@@ -28,6 +28,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      - run: node --test ops/stripe-standin/
       - run: pnpm build
       - run: pnpm audit --prod --audit-level=high
 

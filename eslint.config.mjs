@@ -25,6 +25,20 @@ export default defineConfig(
     files: ['ops/sim/**/*.mjs'],
     languageOptions: { globals: { console: 'readonly', process: 'readonly' } },
   },
+  {
+    files: ['ops/stripe-standin/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        console: 'readonly',
+        crypto: 'readonly',
+        fetch: 'readonly',
+        process: 'readonly',
+        setTimeout: 'readonly',
+        URL: 'readonly',
+        URLSearchParams: 'readonly',
+      },
+    },
+  },
   // Composed by hand: eslint-config-next pulls in eslint-plugin-react, which does not support ESLint 10.
   {
     files: ['apps/web/**/*.{ts,tsx}'],
