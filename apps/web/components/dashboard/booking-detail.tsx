@@ -9,6 +9,7 @@ import { Problem } from '@/components/problem';
 import { Button } from '@/components/ui/button';
 import { allowedActions, completeLater } from '@/lib/days';
 import { money, peopleLabel, whenLabel, zoneLabel } from '@/lib/format';
+import { paymentLabel } from '@/lib/payments';
 import { useRequest } from '@/lib/use-request';
 
 export const customer = (booking: BookingDto) => booking.customerName ?? 'Details erased';
@@ -42,6 +43,26 @@ export function BookingDetail({
     setAsking(false);
     setSaving(false);
   }
+
+  async function refundAgain() {
+    setSaving(true);
+    setProblem('');
+    try {
+      await request('POST', `/api/tenant/bookings/${booking.id}/refund`);
+    } catch (error) {
+      setProblem(words(error));
+    }
+    onChanged();
+    setSaving(false);
+  }
+
+  const { payment } = booking;
+  const cancelling =
+    payment?.status === 'PAID'
+      ? 'Cancel this booking? The payment is refunded in full and its places are freed. This is final.'
+      : booking.status === 'AWAITING_PAYMENT'
+        ? 'Cancel this booking? The visitor can no longer pay, and its places are freed. This is final.'
+        : 'Cancel this booking? Its places are freed. This is final.';
 
   const contact = 'inline-flex min-h-11 items-center underline';
   return (
@@ -82,10 +103,26 @@ export function BookingDetail({
       {booking.notes && (
         <p className="rounded-control bg-page p-3 whitespace-pre-line">{booking.notes}</p>
       )}
+      {payment && (
+        <div className="flex flex-col items-start gap-2">
+          <p>
+            <span className="font-semibold">Payment:</span> {paymentLabel(payment.status)} ·{' '}
+            {money(payment.amountCents, payment.currency)}
+          </p>
+          {payment.status === 'REFUND_FAILED' && (
+            <>
+              <Problem>Stripe could not refund it: {payment.refundFailure}</Problem>
+              <Button variant="outline" disabled={saving} onClick={() => void refundAgain()}>
+                Try refund again
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       {problem && <Problem>{problem}</Problem>}
       {asking ? (
         <div className="flex flex-col gap-2 rounded-control border border-danger p-3">
-          <p className="font-semibold">Cancel this booking? Its places are freed. This is final.</p>
+          <p className="font-semibold">{cancelling}</p>
           <Button variant="danger" disabled={saving} onClick={() => void move('CANCELLED')}>
             Yes, cancel it
           </Button>

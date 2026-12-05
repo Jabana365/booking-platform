@@ -17,6 +17,7 @@ const all: Filter = { label: 'All', address: {}, query: {} };
 export const bookingFilters: Filters = [
   all,
   byStatus('PENDING', 'Pending'),
+  byStatus('AWAITING_PAYMENT', 'Awaiting payment'),
   byStatus('CONFIRMED', 'Confirmed'),
   byStatus('COMPLETED', 'Completed'),
   byStatus('CANCELLED', 'Cancelled'),

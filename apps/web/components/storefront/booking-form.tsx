@@ -3,7 +3,7 @@
 import { createBookingSchema, type BookingConfirmationDto } from '@booking/shared';
 import Link from '@/components/storefront/link';
 import { useRouter } from 'next/navigation';
-import { useState, type SubmitEvent } from 'react';
+import { useEffect, useState, type SubmitEvent } from 'react';
 import { Field, useFocusOnError } from '@/components/field';
 import { Problem } from '@/components/problem';
 import { useBookingDraft } from '@/components/storefront/booking-draft';
@@ -21,12 +21,15 @@ export function BookingForm({
   partySize,
   backHref,
   askHref,
+  paysOnline,
 }: {
   tenantSlug: string;
   slotId: string;
   partySize: number;
   backHref: string;
   askHref: string;
+  // The business takes payment: the visitor goes on to Stripe once the places are held.
+  paysOnline: boolean;
 }) {
   const router = useRouter();
   const draft = useBookingDraft();
@@ -34,6 +37,13 @@ export function BookingForm({
   const [failure, setFailure] = useState<Failure | null>(null);
   const [sending, setSending] = useState(false);
   const form = useFocusOnError(errors);
+
+  // Back from Stripe with the browser's Back button, the page may come back as it was left.
+  useEffect(() => {
+    const shown = (event: PageTransitionEvent) => event.persisted && setSending(false);
+    window.addEventListener('pageshow', shown);
+    return () => window.removeEventListener('pageshow', shown);
+  }, []);
 
   async function send(event: SubmitEvent) {
     event.preventDefault();
@@ -47,8 +57,14 @@ export function BookingForm({
       const headers = { 'idempotency-key': draft.requestKey() };
       type Answer = { booking: BookingConfirmationDto };
       const { booking } = await api<Answer>('POST', url, checked.body, headers);
-      draft.forgetKey();
       sessionStorage.setItem(confirmationKey(tenantSlug), JSON.stringify(booking));
+      if (booking.payment) {
+        // Stripe's page, which comes back to the booked page whether paid or not. The key is
+        // kept: sent again from here, the same request finds the same booking and session.
+        window.location.assign(booking.payment.url);
+        return;
+      }
+      draft.forgetKey();
       // Replaced, so that Back does not lead to the form that has already been sent.
       router.replace(`/t/${tenantSlug}/booked`);
     } catch (error) {
@@ -113,7 +129,7 @@ export function BookingForm({
           </Link>
         ) : (
           <Button type="submit" size="large" disabled={sending} className="sm:w-64">
-            {sending ? 'Sending…' : 'Request booking'}
+            {sending ? 'Sending…' : paysOnline ? 'Continue to payment' : 'Request booking'}
           </Button>
         )}
       </div>

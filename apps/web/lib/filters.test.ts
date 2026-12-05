@@ -5,6 +5,7 @@ describe('the filter an address names', () => {
   it.each([
     ['', 'All', {}],
     ['status=PENDING', 'Pending', { status: 'PENDING' }],
+    ['status=AWAITING_PAYMENT', 'Awaiting payment', { status: 'AWAITING_PAYMENT' }],
     ['status=CANCELLED&booking=x', 'Cancelled', { status: 'CANCELLED' }],
     ['view=to-complete', 'To complete', { status: 'CONFIRMED', started: 'true' }],
     ['view=to-complete&status=PENDING', 'To complete', { status: 'CONFIRMED', started: 'true' }],
