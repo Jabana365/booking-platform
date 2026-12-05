@@ -77,6 +77,7 @@ describe('the public storefront', () => {
         currency: 'USD',
         brandColor: '#112233',
         logoUrl: null,
+        paysOnline: false,
       },
     });
   });

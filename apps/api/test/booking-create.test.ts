@@ -68,6 +68,7 @@ describe('booking a slot', () => {
       partySize: 3,
       totalCents: 15_000,
       currency: 'USD',
+      payment: null,
     });
     expect(await slotRow(slot.id)).toMatchObject({ booked: 3, version: 1 });
     const [row] = await bookingsOf(tenant.id);

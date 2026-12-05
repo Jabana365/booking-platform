@@ -165,6 +165,8 @@ export interface StorefrontDto {
   currency: string;
   brandColor: string | null;
   logoUrl: string | null;
+  // The business has connected Stripe and can take charges: visitors pay to book.
+  paysOnline: boolean;
 }
 
 export type PublicPackageDto = Pick<

@@ -24,7 +24,9 @@ type Business = Awaited<ReturnType<typeof findActiveBusiness>>;
 // A suspended business is answered exactly like one that does not exist.
 function storefrontOf(business: Business): { scope: TenantScope; storefront: StorefrontDto } {
   if (!business) throw Object.assign(new Error('Business not found'), { statusCode: 404 });
-  const { id, ...storefront } = business;
+  // Field by field: whatever else is read about the business stays inside.
+  const { id, slug, name, timezone, currency, brandColor, logoUrl } = business;
+  const storefront = { slug, name, timezone, currency, brandColor, logoUrl, paysOnline: false };
   return { scope: publicScope(id), storefront };
 }
 

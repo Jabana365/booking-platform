@@ -26,9 +26,10 @@ import { isDuplicate } from '../tenants/repository.js';
 import { newReference } from './reference.js';
 import { BookingRepository, type BookingRecord } from './repository.js';
 
-// CANCELLED and COMPLETED are final.
+// CANCELLED and COMPLETED are final. Only its payment confirms a booking awaiting payment.
 const MOVES: Record<BookingStatus, readonly BookingStatus[]> = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
+  AWAITING_PAYMENT: ['CANCELLED'],
   CONFIRMED: ['CANCELLED', 'COMPLETED'],
   CANCELLED: [],
   COMPLETED: [],
@@ -60,6 +61,7 @@ export function toBookingDto({ slot, ...booking }: BookingRecord): BookingDto {
       packageId: slot.packageId,
       packageTitle: slot.package.title,
     },
+    payment: null,
   };
 }
 
@@ -78,6 +80,7 @@ function toConfirmation(
     partySize,
     totalCents,
     currency,
+    payment: null,
   };
 }
 

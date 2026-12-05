@@ -7,6 +7,7 @@ import {
   type BookingStatus,
   type InquiryStatus,
 } from './enums.js';
+import type { PaymentDto } from './payments.js';
 import { slugSchema } from './tenants.js';
 
 // A browser sends the same key with the same request until it hears that it arrived. Loose, because
@@ -22,9 +23,10 @@ export const createBookingSchema = z.strictObject({
   notes: textSchema(1000).optional(),
 });
 
-// A booking starts as PENDING and never returns to it.
+// A booking starts as PENDING or AWAITING_PAYMENT and never returns to either; only its payment
+// takes it out of AWAITING_PAYMENT to CONFIRMED.
 export const updateBookingStatusSchema = z.strictObject({
-  status: bookingStatusSchema.exclude(['PENDING']),
+  status: bookingStatusSchema.exclude(['PENDING', 'AWAITING_PAYMENT']),
 });
 
 export const createInquirySchema = z.strictObject({
@@ -63,6 +65,8 @@ export interface BookingConfirmationDto {
   partySize: number;
   totalCents: number;
   currency: string;
+  // At a business that takes payment: where to pay, until when the places are held.
+  payment: { sessionId: string; url: string; expiresAt: string } | null;
 }
 
 // Customer fields are null once a person has been erased.
@@ -79,6 +83,7 @@ export interface BookingDto {
   notes: string | null;
   createdAt: string;
   slot: { id: string; startsAt: string; packageId: string; packageTitle: string };
+  payment: PaymentDto | null;
 }
 
 export interface InquiryDto {

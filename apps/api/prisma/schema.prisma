@@ -24,6 +24,7 @@ enum TenantStatus {
 
 enum BookingStatus {
   PENDING
+  AWAITING_PAYMENT
   CONFIRMED
   CANCELLED
   COMPLETED
@@ -54,6 +55,9 @@ model Tenant {
   logoUrl          String?
   // When the business was last told that questions are waiting unmailed.
   questionNoticeAt DateTime?    @db.Timestamptz(3)
+  // The business's own Stripe account, and whether Stripe lets it take charges yet.
+  stripeAccountId  String?      @unique
+  chargesEnabled   Boolean      @default(false)
   createdAt        DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime     @updatedAt @db.Timestamptz(3)
 
@@ -65,6 +69,7 @@ model Tenant {
   auditLogs AuditLog[]
   emails    EmailOutbox[]
   photos    TourPhoto[]
+  payments  Payment[]
 }
 
 model User {
@@ -163,9 +168,11 @@ model Booking {
   createdAt      DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  slot   Slot   @relation(fields: [tenantId, slotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  slot    Slot     @relation(fields: [tenantId, slotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  payment Payment?
 
+  @@unique([tenantId, id])
   @@unique([tenantId, reference])
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, status, createdAt])
@@ -253,4 +260,48 @@ model TourPhoto {
   package Package @relation(fields: [tenantId, packageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([tenantId, packageId, position])
+}
+
+enum PaymentStatus {
+  OPEN
+  PAID
+  EXPIRED
+  REFUNDED
+  REFUND_FAILED
+}
+
+// One for each booking made at a business that takes payment, on that business's Stripe account.
+model Payment {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  tenantId          String        @db.Uuid
+  bookingId         String        @unique @db.Uuid
+  stripeAccountId   String
+  checkoutSessionId String?       @unique
+  checkoutUrl       String?
+  paymentIntentId   String?       @unique
+  refundId          String?       @unique
+  amountCents       Int
+  currency          String
+  feeCents          Int
+  status            PaymentStatus @default(OPEN)
+  // Stripe's reason, while a refund has failed.
+  refundFailure     String?
+  // When the places stop being held for it.
+  expiresAt         DateTime      @db.Timestamptz(3)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  booking Booking @relation(fields: [tenantId, bookingId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, bookingId])
+  @@index([status, expiresAt])
+}
+
+// Every Stripe event acted on, so that one sent again changes nothing.
+model StripeEvent {
+  id         String   @id
+  type       String
+  account    String?
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
 }

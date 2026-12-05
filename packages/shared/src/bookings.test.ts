@@ -70,6 +70,10 @@ describe('booking status and lists', () => {
     expect(updateBookingStatusSchema.safeParse({ status: 'PENDING' }).success).toBe(false);
   });
 
+  it('leaves awaiting payment to the payment, never to a person', () => {
+    expect(updateBookingStatusSchema.safeParse({ status: 'AWAITING_PAYMENT' }).success).toBe(false);
+  });
+
   it.each([listBookingsQuerySchema, listInquiriesQuerySchema])('pages a list', (schema) => {
     expect(schema.parse({})).toEqual({ limit: 25 });
     expect(schema.parse({ limit: '100', cursor: id })).toEqual({ limit: 100, cursor: id });
