@@ -175,3 +175,9 @@
 **Root cause:** The sliding window lives in Redis and outlasts the API's restart: what was sent while the limits were raised stays counted for a minute, and the usual limits then count it.
 **Fix:** `ops/sim/run.mjs` waits 61 s after putting the limits back.
 **Prevention:** After lowering a limit, wait a window before judging a refusal. Run the steps of a script in the order `all` runs them, not only one at a time.
+
+## [2026-12-04] The first release failed to upload with `unknown blob`
+**Symptom:** The "Release images" workflow built all four images, then `docker compose --profile tools push` ended with `unknown blob` about 20 s in.
+**Root cause:** Not established. The log names neither the image nor the layer; images that share base layers were being uploaded at the same time.
+**Fix:** An unchanged rerun of the failed job succeeded.
+**Prevention:** If it happens again, push the images one at a time in `.github/workflows/release.yml`, which also names the one that fails.

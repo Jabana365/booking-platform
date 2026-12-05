@@ -115,7 +115,9 @@ against the running stack, backs it up and restores the copy, and smoke-runs the
 - One server: a single point of failure. IPv6 is not supported.
 - At 1,000 users Caddy peaked at 208 MB of its 256 MB (an earlier run of the same load); many more
   visitors need a higher limit.
-- The release workflow on GitHub had not run when this was written.
+- The release workflow on GitHub first ran on 2026-12-04, for the tag `release-1`. The upload to the
+  registry failed once with `unknown blob` and passed on an unchanged rerun. No server has run those
+  images.
 
 ## Load-test results
 
