@@ -64,6 +64,7 @@ model Tenant {
   inquiries Inquiry[]
   auditLogs AuditLog[]
   emails    EmailOutbox[]
+  photos    TourPhoto[]
 }
 
 model User {
@@ -116,6 +117,7 @@ model Package {
   tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   slots     Slot[]
   inquiries Inquiry[]
+  photos    TourPhoto[]
 
   @@unique([tenantId, slug])
   @@unique([tenantId, id])
@@ -230,4 +232,23 @@ model EmailOutbox {
   tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([status, nextAttemptAt])
+}
+
+// A photo counts once the API has seen its file arrive as declared (confirmedAt).
+model TourPhoto {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  packageId   String    @db.Uuid
+  key         String    @unique
+  contentType String
+  bytes       Int
+  description String
+  position    Int
+  confirmedAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  package Package @relation(fields: [tenantId, packageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, packageId, position])
 }
