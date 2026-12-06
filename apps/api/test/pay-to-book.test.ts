@@ -441,6 +441,23 @@ describe('paying to book', () => {
     expect(unknown.statusCode).toBe(404);
   });
 
+  it.each([0, 20])(
+    'a tour priced at %i cents is below what Stripe takes, so it is requested, not paid for',
+    async (priceCents) => {
+      const { stripe, app, tenant, pkg, slot } = await shop();
+      await prisma.package.update({ where: { id: pkg.id }, data: { priceCents } });
+
+      const { response, booking } = await book(app, tenant.slug, order(slot.id));
+
+      expect(response.statusCode).toBe(201);
+      expect(booking.status).toBe('PENDING');
+      expect(booking.payment).toBeNull();
+      expect(stripe.calls).toEqual([]);
+      expect(await prisma.payment.count({ where: { tenantId: tenant.id } })).toBe(0);
+      expect(await mails(tenant.id)).toHaveLength(2);
+    },
+  );
+
   it('a business without Stripe still takes requests as before', async () => {
     const stripe = fakePayments();
     const app = await startApp(testStripe, stripe.payments);

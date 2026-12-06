@@ -104,6 +104,10 @@ function sameRequest(
   );
 }
 
+// Stripe refuses a charge below this, in the smallest unit of the usual currencies; a smaller
+// total is requested and confirmed by hand, as at a business without Stripe.
+const MIN_CHARGE_CENTS = 50;
+
 // Where a business takes payment: the payments and the platform's fee, in hundredths of a percent.
 export interface TakesPayment {
   deps: CheckoutDeps;
@@ -146,9 +150,11 @@ export async function createBooking(
       if (!slot) throw slotNotFound();
       if (slot.capacity - slot.booked < partySize) throw noPlaces();
       if (!(await slots.adjustBooked(slot, partySize))) throw new LostRace();
-      const account =
-        pay === null ? null : (await new ConnectionRepository(tx, scope).find()).stripeAccountId;
       const totalCents = slot.package.priceCents * partySize;
+      const account =
+        pay === null || totalCents < MIN_CHARGE_CENTS
+          ? null
+          : (await new ConnectionRepository(tx, scope).find()).stripeAccountId;
       const made = await bookings.create(
         {
           ...customer,
