@@ -1,7 +1,12 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { Payment, PrismaClient } from '../../generated/prisma/client.js';
 import type { TenantScope } from '../../plugins/auth.js';
-import { PaymentRefused, PaymentsUnavailable, type Payments } from '../../plugins/stripe.js';
+import {
+  PaymentRefused,
+  PaymentsUnavailable,
+  type CheckoutState,
+  type Payments,
+} from '../../plugins/stripe.js';
 import { writeAudit } from '../audit/repository.js';
 import { BookingRepository, type BookingRecord } from '../bookings/repository.js';
 import { OutboxRepository } from '../email/repository.js';
@@ -265,7 +270,17 @@ export async function settle(
     return;
   }
   const read = () => deps.payments.readCheckout(payment.stripeAccountId, payment.checkoutSessionId ?? '');
-  let state = await read();
+  let state: CheckoutState;
+  try {
+    state = await read();
+  } catch (error) {
+    if (!expire || !(error instanceof PaymentRefused)) throw error;
+    // Past its hold and Stripe will not say what became of the session (it is unknown there, or
+    // the account no longer lets us in): it can no longer be paid, so the places must not wait
+    // for ever. A payment that still turns up goes through the late-refund path.
+    deps.log.warn({ err: error, payment: payment.id }, 'hold released: Stripe refused to read its session');
+    return released(deps, scope, payment.id);
+  }
   if (state.status === 'open' && expire) {
     try {
       state = await deps.payments.expireCheckout(payment.stripeAccountId, payment.checkoutSessionId);

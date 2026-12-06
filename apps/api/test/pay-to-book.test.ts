@@ -396,6 +396,23 @@ describe('paying to book', () => {
     expect((await slotRow(slot.id)).booked).toBe(4);
   });
 
+  it('a hold whose session Stripe no longer knows is released, and does not block the others', async () => {
+    const { stripe, app, tenant, slot } = await shop(10);
+    const lost = await book(app, tenant.slug, order(slot.id));
+    const open = await book(app, tenant.slug, order(slot.id));
+    await prisma.payment.updateMany({
+      where: { tenantId: tenant.id },
+      data: { expiresAt: new Date(Date.now() - 3 * MINUTE) },
+    });
+    stripe.sessions.delete(lost.booking.payment?.sessionId ?? '');
+
+    await sweepHolds({ prisma, payments: stripe.payments, now: new Date(), origin: testEnv().APP_ORIGIN, log: app.log });
+
+    expect((await bookingRow(tenant.id, lost.booking.reference)).status).toBe('CANCELLED');
+    expect((await bookingRow(tenant.id, open.booking.reference)).status).toBe('CANCELLED');
+    expect((await slotRow(slot.id)).booked).toBe(0);
+  });
+
   it('the sweep confirms a session paid at the moment it is expired', async () => {
     const { stripe, app, tenant, slot } = await shop();
     const { booking } = await book(app, tenant.slug, order(slot.id));
