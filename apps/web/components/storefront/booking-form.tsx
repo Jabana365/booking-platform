@@ -54,13 +54,15 @@ export function BookingForm({
     setSending(true);
     try {
       const url = `/api/t/${tenantSlug}/bookings`;
-      const headers = { 'idempotency-key': draft.requestKey() };
+      const headers = { 'idempotency-key': draft.requestKey(`${slotId}:${partySize}`) };
       type Answer = { booking: BookingConfirmationDto };
       const { booking } = await api<Answer>('POST', url, checked.body, headers);
       sessionStorage.setItem(confirmationKey(tenantSlug), JSON.stringify(booking));
       if (booking.payment) {
         // Stripe's page, which comes back to the booked page whether paid or not. The key is
-        // kept: sent again from here, the same request finds the same booking and session.
+        // kept: sent again from here, the same request finds the same booking and session; a
+        // changed one is a new request.
+        draft.sentToPay(`${slotId}:${partySize}`);
         window.location.assign(booking.payment.url);
         return;
       }
