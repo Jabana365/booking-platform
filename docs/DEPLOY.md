@@ -417,6 +417,22 @@ curl -fsS https://example.com/api/ready
    test details. Book a tour on the public page, and pay with the card `4242 4242 4242 4242`. The
    booking shows as paid in the dashboard; cancel it, and it shows as refunded.
 
+Three things that went wrong the first time, with Stripe's own test mode (see
+[TESTING.md](TESTING.md#stripe-test-mode-by-hand)):
+
+- **Stripe may refuse to create the account.** The API creates Connect accounts with Stripe's v1
+  call. A Stripe account answers it only after "Accounts v1 support" is switched on in its dashboard,
+  and the setting can take minutes to apply. Until then connecting fails with Stripe's own message.
+- **The key, the webhook and the CLI must come from the same sandbox.** The secret key
+  (`STRIPE_SECRET_KEY`), the webhook endpoint's signing secret (`STRIPE_WEBHOOK_SECRET`) and, when
+  testing on a computer, the account the Stripe CLI is signed in to (`stripe listen`) have to be one
+  and the same sandbox. With a key from one and a secret from another, events do not verify, or
+  arrive for accounts the site does not know and are only logged.
+- **Stripe's minimum charge depends on the business's country.** A price that is under it makes
+  Stripe refuse the checkout, for example AED 2.00 (about $0.54) for a business in the United Arab
+  Emirates. The API asks for payment from 50 cents up, so a business in such a country has to charge
+  more; its visitors are told that the business cannot take payment right now.
+
 ## Not covered yet
 
 Nothing alerts you when a backup or the site fails: look at `/home/deploy/backup.log` and open the
