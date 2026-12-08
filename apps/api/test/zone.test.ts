@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays,
+  dayRange,
   dayStart,
   instantAt,
   localDate,
@@ -63,5 +64,28 @@ describe('a local month', () => {
       '2027-01-01T00:00:00.000Z',
     ]);
     expect(monthOf(new Date('2029-12-31T11:00:00Z'), 'Pacific/Auckland')).toBe('2030-01');
+  });
+});
+
+describe('a range of local days', () => {
+  it('runs from the start of the first day to the start of the day after the last', () => {
+    const { gte, lt } = dayRange({ from: '2030-01-02', to: '2030-01-02' }, 'Asia/Dubai');
+
+    expect([gte && iso(gte), lt && iso(lt)]).toEqual([
+      '2030-01-01T20:00:00.000Z',
+      '2030-01-02T20:00:00.000Z',
+    ]);
+  });
+
+  it('leaves out an end that is not asked for', () => {
+    expect(dayRange({}, 'Asia/Dubai')).toEqual({});
+    expect(dayRange({ from: '2030-01-02' }, 'UTC')).toEqual({ gte: new Date('2030-01-02T00:00:00Z') });
+    expect(dayRange({ to: '2030-01-02' }, 'UTC')).toEqual({ lt: new Date('2030-01-03T00:00:00Z') });
+  });
+
+  it('starts where the zone says, even where midnight does not exist', () => {
+    expect(dayRange({ from: '2027-09-05' }, 'America/Santiago')).toEqual({
+      gte: new Date('2027-09-05T04:00:00Z'),
+    });
   });
 });

@@ -29,6 +29,18 @@ export function dayStart(date: string, zone: string): Date {
   return toDate(Temporal.PlainDate.from(date).toZonedDateTime(zone).toInstant());
 }
 
+// The instants of a range of days, both ends included: from the start of `from`'s day to the start
+// of the day after `to`. An end that is not asked for is left out.
+export function dayRange(
+  { from, to }: { from?: string | undefined; to?: string | undefined },
+  zone: string,
+): { gte?: Date; lt?: Date } {
+  return {
+    ...(from !== undefined && { gte: dayStart(from, zone) }),
+    ...(to !== undefined && { lt: dayStart(addDays(to, 1), zone) }),
+  };
+}
+
 // `to` is the start of the next month, and not part of this one.
 export function monthRange(month: string, zone: string): { from: Date; to: Date } {
   const first = Temporal.PlainYearMonth.from(month).toPlainDate({ day: 1 });

@@ -45,12 +45,32 @@ const page = {
   limit: z.coerce.number().int().min(1).max(100).default(25),
 };
 
-export const listBookingsQuerySchema = z.strictObject({
-  status: bookingStatusSchema.optional(),
-  // Only bookings whose slot has started, which are the ones that can be completed.
-  started: z.literal('true').optional(),
-  ...page,
-});
+// A day in the business's own calendar. `z.iso.date()` refuses a day that does not exist.
+export const dayParamSchema = z.iso.date();
+
+const days = { from: dayParamSchema.optional(), to: dayParamSchema.optional() };
+const inOrder = ({ from, to }: { from?: string | undefined; to?: string | undefined }) =>
+  from === undefined || to === undefined || from <= to;
+const notInOrder = { error: 'The first day is after the last', path: ['to'] };
+
+// A payment that expired is not here: its booking is cancelled and is found by its status.
+// NONE is a booking with no payment at all, which is every booking of the request flow.
+export const BOOKING_PAYMENT_FILTERS = ['OPEN', 'PAID', 'REFUNDED', 'REFUND_FAILED', 'NONE'] as const;
+export const bookingPaymentFilterSchema = z.enum(BOOKING_PAYMENT_FILTERS);
+export type BookingPaymentFilter = z.infer<typeof bookingPaymentFilterSchema>;
+
+export const listBookingsQuerySchema = z
+  .strictObject({
+    status: bookingStatusSchema.optional(),
+    // Only bookings whose slot has started, which are the ones that can be completed.
+    started: z.literal('true').optional(),
+    // The days the departure falls on, both included.
+    ...days,
+    packageId: z.uuid().optional(),
+    payment: bookingPaymentFilterSchema.optional(),
+    ...page,
+  })
+  .refine(inOrder, notInOrder);
 
 export const listInquiriesQuerySchema = z.strictObject({
   status: inquiryStatusSchema.optional(),

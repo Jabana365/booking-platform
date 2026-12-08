@@ -27,6 +27,8 @@ import {
 import { inTurn, LostRace, retryOnLostRace } from '../slots/race.js';
 import { SlotRepository } from '../slots/repository.js';
 import { slotNotFound } from '../slots/service.js';
+import { dayRange } from '../slots/zone.js';
+import { StaffRepository } from '../staff/repository.js';
 import { isDuplicate } from '../tenants/repository.js';
 import { newReference } from './reference.js';
 import { BookingRepository, type BookingRecord } from './repository.js';
@@ -268,9 +270,23 @@ export function createBookingService(
       return { pending, toComplete };
     },
 
-    list({ status, started, cursor, limit }: z.infer<typeof listBookingsQuerySchema>) {
+    async list({
+      status,
+      started,
+      from,
+      to,
+      packageId,
+      payment,
+      cursor,
+      limit,
+    }: z.infer<typeof listBookingsQuerySchema>) {
       const startedBy = started === undefined ? undefined : new Date();
-      return page({ status, startedBy }, cursor, limit);
+      // Days are the business's own, so its time zone is read only when a day is asked for.
+      const departing =
+        from === undefined && to === undefined
+          ? undefined
+          : dayRange({ from, to }, (await new StaffRepository(prisma, context).findTenant()).timezone);
+      return page({ status, startedBy, departing, packageId, payment }, cursor, limit);
     },
 
     search({ q, cursor, limit }: z.infer<typeof searchBookingsSchema>) {
