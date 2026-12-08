@@ -3,6 +3,7 @@
 import { INQUIRY_STATUSES, type InquiryDto, type InquiryStatus } from '@booking/shared';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
+import { FilterBar } from '@/components/dashboard/filter-bar';
 import { Filters } from '@/components/dashboard/filters';
 import { useSession } from '@/components/dashboard/session';
 import { inquiryStatus, StatusBadge } from '@/components/dashboard/status-badge';
@@ -11,9 +12,10 @@ import { Loading } from '@/components/loading';
 import { Problem } from '@/components/problem';
 import { Button } from '@/components/ui/button';
 import { card } from '@/components/ui/card';
-import { chosenFilter, inquiryFilters } from '@/lib/filters';
+import { chosenFilter, inquiryFilters, inquiryRefinements, toQuery } from '@/lib/filters';
 import { whenLabel, zoneLabel } from '@/lib/format';
 import { withQuery } from '@/lib/picker';
+import { useRefinements } from '@/lib/use-refinements';
 import { useRequest } from '@/lib/use-request';
 import { usePages } from '@/lib/use-pages';
 import { cn } from '@/lib/utils';
@@ -87,14 +89,19 @@ export function InquiryList() {
   const { tenant } = useSession();
   const request = useRequest();
   const filter = chosenFilter(inquiryFilters, useSearchParams());
+  const refinements = useRefinements(inquiryRefinements);
   const [problem, setProblem] = useState('');
   const read = useCallback(
     (cursor: string | null) =>
       request<InquiryPage>(
         'GET',
-        withQuery('/api/tenant/inquiries', { ...filter.query, cursor: cursor ?? undefined }),
+        withQuery('/api/tenant/inquiries', {
+          ...filter.query,
+          ...toQuery(refinements),
+          cursor: cursor ?? undefined,
+        }),
       ),
-    [request, filter],
+    [request, filter, refinements],
   );
   const list = usePages(read);
   const rows = list.pages?.flatMap((page) => page.inquiries);
@@ -120,14 +127,20 @@ export function InquiryList() {
         path="/dashboard/inquiries"
         filters={inquiryFilters}
         chosen={filter}
+        keep={refinements}
         onPick={() => setProblem('')}
       />
+      <FilterBar path="/dashboard/inquiries" kind="inquiries" />
       {problem && <Problem>{problem}</Problem>}
       {list.error ? <LoadFailure error={list.error} retry={list.reload} /> : null}
       {!rows && !list.error && <Loading />}
       {rows?.length === 0 && (
         <p className="text-ink-muted">
-          {filter.label === 'All' ? 'No inquiries yet.' : 'No inquiries with this status.'}
+          {Object.keys(refinements).length > 0
+            ? 'No inquiries match these filters.'
+            : filter.label === 'All'
+              ? 'No inquiries yet.'
+              : 'No inquiries with this status.'}
         </p>
       )}
       <ul className="flex flex-col gap-3">
