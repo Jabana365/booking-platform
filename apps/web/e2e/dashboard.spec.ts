@@ -1,6 +1,7 @@
 import {
   addPhoto,
   book,
+  client,
   connectStripe,
   expect,
   expectNoSidewaysScroll,
@@ -11,6 +12,8 @@ import {
   signIn,
   standin,
   test,
+  unique,
+  type Business,
 } from './setup';
 
 test('the owner confirms a booking from its day, and finds it by name', async ({ page }) => {
@@ -206,5 +209,146 @@ test('a failed refund can be tried again', async ({ page }) => {
   await page.getByRole('button', { name: 'Try refund again' }).click();
 
   await expect(page.getByText('Payment: Refunded')).toBeVisible();
+});
+
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+// Three bookings, one of each kind of payment: Rita asked on a request-flow tour with no payment,
+// Paula paid, and Sam started a payment for a second tour three days on and has not finished it.
+async function filterDesk() {
+  const business = await newBusiness();
+  await book(business, 'Rita Request');
+  await connectStripe(business);
+  await paidBooking(business);
+  const { package: sail } = await business.api<{ package: { id: string } }>(
+    'POST',
+    '/api/tenant/packages',
+    {
+      slug: 'sunset-sail',
+      title: 'Sunset sail',
+      description: 'Three hours at sea.',
+      priceCents: 4000,
+      isPublished: true,
+    },
+  );
+  const date = inDays(3);
+  await business.api('POST', `/api/tenant/packages/${sail.id}/slots/repeat`, {
+    weekdays: [new Date(`${date}T12:00:00Z`).getUTCDay() || 7],
+    time: '18:00',
+    from: date,
+    until: date,
+    capacity: 10,
+  });
+  const { slots } = await business.api<{ slots: { id: string }[] }>(
+    'GET',
+    `/api/tenant/packages/${sail.id}/slots`,
+  );
+  await client()('POST', `/api/t/${business.slug}/bookings`, {
+    slotId: slots[0]?.id,
+    partySize: 1,
+    customerName: 'Sam Sailor',
+    customerEmail: `sam-${unique()}@example.com`,
+  });
+  return business;
+}
+
+test('the owner narrows the bookings by tour, payment and day, and the address keeps it', async ({
+  page,
+}) => {
+  const business = await filterDesk();
+  await signIn(page, business.owner);
+  await page.goto('/dashboard/bookings');
+  const rows = (name: string) => page.getByRole('link', { name: new RegExp(name) });
+  for (const name of ['Rita Request', 'Paula Payer', 'Sam Sailor']) {
+    await expect(rows(name)).toBeVisible();
+  }
+
+  await page.getByLabel('Tour', { exact: true }).selectOption({ label: 'Sunset sail' });
+  await expect(rows('Sam Sailor')).toBeVisible();
+  await expect(rows('Rita Request')).toHaveCount(0);
+  await expect(rows('Paula Payer')).toHaveCount(0);
+  expect(page.url()).toContain('tour=');
+
+  // Each change builds on the address as it was last drawn, so each is waited for.
+  await page.getByLabel('Tour', { exact: true }).selectOption({ label: 'All tours' });
+  await expect(rows('Rita Request')).toBeVisible();
+  await page.getByLabel('Payment').selectOption({ label: 'Paid' });
+  await expect(rows('Paula Payer')).toBeVisible();
+  await expect(rows('Rita Request')).toHaveCount(0);
+  await expect(rows('Sam Sailor')).toHaveCount(0);
+
+  await page.getByLabel('Payment').selectOption({ label: 'No payment' });
+  await expect(rows('Rita Request')).toBeVisible();
+  await expect(rows('Paula Payer')).toHaveCount(0);
+  await page.getByLabel('Payment').selectOption({ label: 'Awaiting payment' });
+  await expect(rows('Sam Sailor')).toBeVisible();
+  await page.getByLabel('Payment').selectOption({ label: 'Refunded' });
+  await expect(page.getByText('No bookings match these filters.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+  await page.getByLabel('Departing from').fill(inDays(2));
+  await expect(rows('Sam Sailor')).toBeVisible();
+  await expect(rows('Rita Request')).toHaveCount(0);
+  await page.getByLabel('Departing to').fill(inDays(2));
+  await expect(page.getByText('No bookings match these filters.')).toBeVisible();
+  await page.getByLabel('Departing to').fill(inDays(4));
+  await expect(rows('Sam Sailor')).toBeVisible();
+
+  // The same view after a reload, and still when a booking is opened.
+  await page.reload();
+  await expect(page.getByLabel('Departing from')).toHaveValue(inDays(2));
+  await expect(rows('Sam Sailor')).toBeVisible();
+  await expect(rows('Rita Request')).toHaveCount(0);
+  await rows('Sam Sailor').click();
+  await expect(page).toHaveURL(/booking=/);
+  expect(page.url()).toContain(`from=${inDays(2)}`);
+  await expect(rows('Rita Request')).toHaveCount(0);
+  await expectNoSidewaysScroll(page);
+
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(rows('Rita Request')).toBeVisible();
+  expect(page.url()).not.toContain('from=');
+});
+
+test('the owner narrows the questions by tour and by the day they were asked', async ({ page }) => {
+  const business = await newBusiness();
+  const ask = (message: string, packageSlug?: string) =>
+    client()('POST', `/api/t/${business.slug}/inquiries`, {
+      name: 'Amal Asker',
+      email: `amal-${unique()}@example.com`,
+      message,
+      ...(packageSlug && { packageSlug }),
+    });
+  await ask('Is it buggy friendly?', 'harbour-walk');
+  await ask('Do you take cards?');
+  await signIn(page, business.owner);
+  await page.goto('/dashboard/inquiries');
+  await expect(page.getByText('Is it buggy friendly?')).toBeVisible();
+  await expect(page.getByText('Do you take cards?')).toBeVisible();
+
+  await page.getByLabel('Tour', { exact: true }).selectOption({ label: 'Harbour walk' });
+  await expect(page.getByText('Is it buggy friendly?')).toBeVisible();
+  await expect(page.getByText('Do you take cards?')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByText('Do you take cards?')).toBeVisible();
+  await page.getByLabel('Asked from').fill(inDays(1));
+  await expect(page.getByText('No inquiries match these filters.')).toBeVisible();
+  await page.getByLabel('Asked from').fill(inDays(-1));
+  await expect(page.getByText('Do you take cards?')).toBeVisible();
+  await expectNoSidewaysScroll(page);
+});
+
+test('an address with nonsense in it shows the list, not an error', async ({ page }) => {
+  const business: Business = await newBusiness();
+  await book(business, 'Rita Request');
+  await signIn(page, business.owner);
+
+  await page.goto('/dashboard/bookings?payment=nonsense&from=x&to=2030-02-30&tour=nope');
+
+  await expect(page.getByRole('link', { name: /Rita Request/ })).toBeVisible();
+  await expect(page.getByLabel('Payment')).toHaveValue('');
+  await expect(page.getByLabel('Departing from')).toHaveValue('');
 });
 
