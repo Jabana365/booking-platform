@@ -1,0 +1,38 @@
+# Stands in for the photos bucket on a local stack, as CI's is. Never on a server.
+#   docker compose -f docker-compose.yml -f ops/storage-standin.yml up -d --wait
+# The API reaches it as http://storage:9000; browsers upload to 127.0.0.1:59100 and read photos from
+# 127.0.0.1:59101, the same folder without keys, as a public bucket or a CDN would serve it.
+services:
+  storage:
+    build:
+      context: .
+      dockerfile: ops/backup.Dockerfile
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p "/data/$$BUCKET" &&
+        (rclone serve http /data --addr :9001 --read-only --dir-cache-time 0s &) &&
+        exec rclone serve s3 /data --addr :9000 --auth-key "$$KEY,$$SECRET" --allow-origin "$$ORIGIN"
+    environment:
+      BUCKET: ${PHOTOS_BUCKET:?set PHOTOS_BUCKET}
+      KEY: ${PHOTOS_KEY:?set PHOTOS_KEY}
+      SECRET: ${PHOTOS_SECRET:?set PHOTOS_SECRET}
+      ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN}
+    ports:
+      - "127.0.0.1:59100:9000"
+      - "127.0.0.1:59101:9001"
+    tmpfs:
+      - /data:uid=70,gid=70
+    # The edge network, since the data network has no published ports.
+    networks: [edge]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9001/"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    depends_on:
+      storage:
+        condition: service_healthy

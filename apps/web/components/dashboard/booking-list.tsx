@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useState, type FormEvent } from 'react';
 import { customer } from '@/components/dashboard/booking-detail';
 import { BookingPanel, useChosenBooking } from '@/components/dashboard/booking-panel';
+import { FilterBar } from '@/components/dashboard/filter-bar';
 import { Filters } from '@/components/dashboard/filters';
 import { useSession } from '@/components/dashboard/session';
 import { bookingStatus, StatusBadge } from '@/components/dashboard/status-badge';
@@ -15,10 +16,11 @@ import { Loading } from '@/components/loading';
 import { Button } from '@/components/ui/button';
 import { card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { bookingFilters, chosenFilter } from '@/lib/filters';
+import { bookingFilters, bookingRefinements, chosenFilter, toQuery } from '@/lib/filters';
 import { formBody, type Errors } from '@/lib/form';
 import { money, peopleLabel, whenLabel, zoneLabel } from '@/lib/format';
 import { withQuery } from '@/lib/picker';
+import { useRefinements } from '@/lib/use-refinements';
 import { useRequest } from '@/lib/use-request';
 import { usePages } from '@/lib/use-pages';
 import { cn } from '@/lib/utils';
@@ -32,6 +34,7 @@ export function BookingList() {
   const { tenant } = useSession();
   const request = useRequest();
   const filter = chosenFilter(bookingFilters, useSearchParams());
+  const refinements = useRefinements(bookingRefinements);
   const chosen = useChosenBooking();
   const [text, setText] = useState('');
   // Kept out of the address: it is often a customer's name or email.
@@ -46,10 +49,14 @@ export function BookingList() {
         ? request<BookingPage>('POST', '/api/tenant/bookings/search', { q: search, cursor: from })
         : request<BookingPage>(
             'GET',
-            withQuery('/api/tenant/bookings', { ...filter.query, cursor: from }),
+            withQuery('/api/tenant/bookings', {
+              ...filter.query,
+              ...toQuery(refinements),
+              cursor: from,
+            }),
           );
     },
-    [request, search, filter],
+    [request, search, filter, refinements],
   );
   const list = usePages(read);
   const rows = list.pages?.flatMap((page) => page.bookings);
@@ -102,8 +109,11 @@ export function BookingList() {
         path="/dashboard/bookings"
         filters={bookingFilters}
         chosen={search ? null : filter}
+        keep={refinements}
         onPick={clear}
       />
+      {/* A search looks through every booking, so the bar would say what it does not do. */}
+      {!search && <FilterBar path="/dashboard/bookings" kind="bookings" />}
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_22rem]">
         <div className="flex min-w-0 flex-col gap-3">
           {search && <h2 className="font-semibold">Results for “{search}”</h2>}
@@ -113,9 +123,11 @@ export function BookingList() {
             <p className="text-ink-muted">
               {search
                 ? 'No bookings match.'
-                : filter.label === 'All'
-                  ? 'No bookings yet.'
-                  : 'No bookings with this status.'}
+                : Object.keys(refinements).length > 0
+                  ? 'No bookings match these filters.'
+                  : filter.label === 'All'
+                    ? 'No bookings yet.'
+                    : 'No bookings with this status.'}
             </p>
           )}
           {rows && rows.length > 0 && (
@@ -124,6 +136,7 @@ export function BookingList() {
                 <li key={booking.id} className="border-t border-line-soft first:border-t-0">
                   <Link
                     href={withQuery('/dashboard/bookings', {
+                      ...refinements,
                       ...filter.address,
                       booking: booking.id,
                     })}

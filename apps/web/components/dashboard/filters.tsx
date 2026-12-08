@@ -8,11 +8,14 @@ export function Filters({
   path,
   filters,
   chosen,
+  keep,
   onPick,
 }: {
   path: string;
   filters: readonly Filter[];
   chosen: Filter | null;
+  // What else the address holds, which choosing a status does not throw away.
+  keep?: Record<string, string>;
   onPick?: () => void;
 }) {
   return (
@@ -21,7 +24,7 @@ export function Filters({
         {filters.map((filter) => (
           <li key={filter.label}>
             <Link
-              href={withQuery(path, filter.address)}
+              href={withQuery(path, { ...keep, ...filter.address })}
               scroll={false}
               onClick={onPick}
               aria-current={filter === chosen ? 'page' : undefined}

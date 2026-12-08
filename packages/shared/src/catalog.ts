@@ -93,6 +93,50 @@ export const publicPackageParamsSchema = z.strictObject({
   packageSlug: slugSchema,
 });
 
+// Same list as the TourPhoto_content_type check in the database; change both together.
+export const PHOTO_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const photoContentTypeSchema = z.enum(PHOTO_CONTENT_TYPES);
+export const MAX_PHOTOS_PER_TOUR = 8;
+
+const photoDescriptionSchema = textSchema(200);
+
+// The API applies its own, possibly lower, size limit.
+export const addPhotoSchema = z.strictObject({
+  contentType: photoContentTypeSchema,
+  bytes: z.int().min(1).max(20_971_520),
+  description: photoDescriptionSchema,
+});
+
+export const describePhotoSchema = z.strictObject({ description: photoDescriptionSchema });
+
+export const orderPhotosSchema = z.strictObject({
+  ids: z
+    .array(z.uuid())
+    .min(1)
+    .max(MAX_PHOTOS_PER_TOUR)
+    .refine((ids) => new Set(ids).size === ids.length, 'must not repeat a photo'),
+});
+
+export const photoParamsSchema = z.strictObject({ id: z.uuid(), photoId: z.uuid() });
+
+export interface PhotoDto {
+  id: string;
+  url: string;
+  description: string;
+  contentType: string;
+  bytes: number;
+}
+
+export interface PublicPhotoDto {
+  url: string;
+  description: string;
+}
+
+export interface PhotoUploadDto {
+  photo: { id: string };
+  upload: { url: string; headers: Record<string, string> };
+}
+
 export interface PackageDto {
   id: string;
   slug: string;
@@ -102,6 +146,8 @@ export interface PackageDto {
   durationMinutes: number | null;
   isPublished: boolean;
   createdAt: string;
+  // Shown on the storefront, in order; the first is the cover.
+  photos: PhotoDto[];
 }
 
 export interface SlotDto {
@@ -119,12 +165,14 @@ export interface StorefrontDto {
   currency: string;
   brandColor: string | null;
   logoUrl: string | null;
+  // The business has connected Stripe and can take charges: visitors pay to book.
+  paysOnline: boolean;
 }
 
 export type PublicPackageDto = Pick<
   PackageDto,
   'slug' | 'title' | 'description' | 'priceCents' | 'durationMinutes'
->;
+> & { photos: PublicPhotoDto[] };
 
 export interface PublicSlotDto {
   id: string;

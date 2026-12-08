@@ -1,3 +1,4 @@
+import type { BookingPaymentFilter } from '@booking/shared';
 import type { $Enums, Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import type { TenantScope } from '../../plugins/auth.js';
 
@@ -19,6 +20,8 @@ const include = {
   slot: {
     select: { id: true, startsAt: true, packageId: true, package: { select: { title: true } } },
   },
+  // What the business may see of the payment: never Stripe's ids.
+  payment: { select: { status: true, amountCents: true, currency: true, refundFailure: true } },
 } satisfies Prisma.BookingInclude;
 
 export type BookingRecord = Prisma.BookingGetPayload<{ include: typeof include }>;
@@ -81,22 +84,36 @@ export class BookingRepository {
   list({
     status,
     startedBy,
+    departing,
+    packageId,
+    payment,
     text,
     after,
     take,
   }: {
     status?: $Enums.BookingStatus;
     startedBy?: Date;
+    // The instants the departure falls in: `gte` included, `lt` not.
+    departing?: { gte?: Date; lt?: Date };
+    packageId?: string;
+    payment?: BookingPaymentFilter;
     text?: string;
     after?: ListPosition;
     take: number;
   }) {
+    // All of them must hold. A slot condition each, since they would overwrite one another as keys.
+    const conditions: Prisma.BookingWhereInput[] = [
+      ...(startedBy ? [this.startedBy(startedBy)] : []),
+      ...(departing ? [{ slot: { startsAt: departing } }] : []),
+      ...(packageId ? [{ slot: { packageId } }] : []),
+      ...(payment ? [payment === 'NONE' ? { payment: null } : { payment: { status: payment } }] : []),
+      ...(text !== undefined ? [{ OR: this.matching(text) }] : []),
+    ];
     return this.db.booking.findMany({
       where: {
         tenantId: this.scope.tenantId,
         status,
-        ...(startedBy && this.startedBy(startedBy)),
-        ...(text !== undefined && { AND: { OR: this.matching(text) } }),
+        ...(conditions.length > 0 && { AND: conditions }),
         ...(after && {
           OR: [
             { createdAt: { lt: after.createdAt } },
@@ -132,8 +149,9 @@ export class BookingRepository {
     return count === 1;
   }
 
-  // Fields are picked one by one, so that nothing handed in can set the tenant or the status.
-  create(data: NewBooking) {
+  // Fields are picked one by one, so that nothing handed in can set the tenant. A booking starts as
+  // a request, or waiting for its payment.
+  create(data: NewBooking, status: 'PENDING' | 'AWAITING_PAYMENT' = 'PENDING') {
     const { slotId, reference, partySize, totalCents, currency } = data;
     const { customerName, customerEmail, customerPhone, notes, idempotencyKey } = data;
     return this.db.booking.create({
@@ -149,6 +167,7 @@ export class BookingRepository {
         customerPhone,
         notes,
         idempotencyKey,
+        status,
       },
     });
   }

@@ -1,0 +1,24 @@
+# Stands in for Stripe on a local stack, as CI's is. Never on a server.
+#   docker compose -f docker-compose.yml -f ops/stripe-standin.yml up -d --wait
+# The API calls it as http://stripe:12111 and it sends its events to the API's webhook, signed with
+# STRIPE_WEBHOOK_SECRET. Browsers reach its onboarding and checkout pages at 127.0.0.1:12112.
+services:
+  stripe:
+    build:
+      context: ops/stripe-standin
+    environment:
+      PORT: "12111"
+      PUBLIC_URL: http://127.0.0.1:12112
+      WEBHOOK_URL: http://api:4000/api/stripe/webhook
+      WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?set STRIPE_WEBHOOK_SECRET}
+    ports:
+      - "127.0.0.1:12112:12111"
+    # The edge network, since the data network has no published ports.
+    networks: [edge]
+
+  api:
+    environment:
+      STRIPE_API_URL: http://stripe:12111
+    depends_on:
+      stripe:
+        condition: service_healthy

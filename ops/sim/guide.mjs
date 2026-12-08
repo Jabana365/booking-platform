@@ -37,6 +37,27 @@ fill BACKUP_SPACES_BUCKET booking-backups
 fill BACKUP_AGE_RECIPIENT "$SIM_RECIPIENT"
 `;
 
+// Stands for `nano .env` in section 9. The API reaches the stand-in by its address on the
+// simulation's network, a browser on this computer by another, so the upload address is set too.
+const PHOTOS_EDITOR = `fill() { sed -i "s|^$1=[^#]*\\$|$1=$2|" .env; }
+fill PHOTOS_ENDPOINT "$SIM_STORE"
+fill PHOTOS_UPLOAD_ENDPOINT "$SIM_UPLOAD"
+fill PHOTOS_REGION us-east-1
+fill PHOTOS_BUCKET booking-photos
+fill PHOTOS_KEY "$SIM_PHOTOS_KEY"
+fill PHOTOS_SECRET "$SIM_PHOTOS_SECRET"
+fill MEDIA_BASE_URL "$SIM_MEDIA"
+`;
+
+// Stands for `nano .env` in section 10. The API reaches the stand-in Stripe by its address on the
+// simulation's network, which Stripe itself never needs.
+const PAYMENTS_EDITOR = `fill() { sed -i "s|^$1=[^#]*\\$|$1=$2|" .env; }
+fill STRIPE_SECRET_KEY "$SIM_STRIPE_KEY"
+fill STRIPE_WEBHOOK_SECRET "$SIM_STRIPE_SECRET"
+fill STRIPE_API_URL "$SIM_STRIPE"
+fill PLATFORM_FEE_BPS 250
+`;
+
 const RESTORE_PROJECT = ['booking-restore', 'booking-sim-restore'];
 const DOMAIN = ['example.com', 'localhost'];
 // The certificate is from Caddy's own authority, which the server itself does not know.
@@ -121,6 +142,18 @@ export const BLOCKS = {
     ],
   },
   raise: { on: 'server', section: '7.', containing: '--env-file ops/k6/limits.env', rules: [] },
+  photos: {
+    on: 'server',
+    section: '9.',
+    containing: 'set the photo settings',
+    rules: [['nano .env   # set the photo settings\n', `\n${PHOTOS_EDITOR}`], OWN_AUTHORITY, DOMAIN],
+  },
+  payments: {
+    on: 'server',
+    section: '10.',
+    containing: 'set the payment settings',
+    rules: [['nano .env   # set the payment settings\n', `\n${PAYMENTS_EDITOR}`], OWN_AUTHORITY, DOMAIN],
+  },
   lower: { on: 'server', section: '7.', containing: 'grep ^RATE_LIMIT', rules: [] },
 };
 

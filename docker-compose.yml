@@ -46,6 +46,9 @@ services:
     environment:
       API_INTERNAL_URL: http://api:4000
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN in .env}
+      # The page's content policy lets browsers load and upload photos there.
+      MEDIA_BASE_URL: ${MEDIA_BASE_URL:-}
+      PHOTOS_UPLOAD_ENDPOINT: ${PHOTOS_UPLOAD_ENDPOINT:-${PHOTOS_ENDPOINT:-}}
     networks:
       edge:
         # Fixed too: the API believes it about the visitor whose page it is reading for.
@@ -91,6 +94,18 @@ services:
       CATALOG_CACHE_TTL_SECONDS: ${CATALOG_CACHE_TTL_SECONDS:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
+      PHOTOS_ENDPOINT: ${PHOTOS_ENDPOINT:-}
+      PHOTOS_UPLOAD_ENDPOINT: ${PHOTOS_UPLOAD_ENDPOINT:-}
+      PHOTOS_REGION: ${PHOTOS_REGION:-}
+      PHOTOS_BUCKET: ${PHOTOS_BUCKET:-}
+      PHOTOS_KEY: ${PHOTOS_KEY:-}
+      PHOTOS_SECRET: ${PHOTOS_SECRET:-}
+      MEDIA_BASE_URL: ${MEDIA_BASE_URL:-}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_API_URL: ${STRIPE_API_URL:-}
+      PLATFORM_FEE_BPS: ${PLATFORM_FEE_BPS:-}
     networks: [edge, data]
     depends_on:
       db:

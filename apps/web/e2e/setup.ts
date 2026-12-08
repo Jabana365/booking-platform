@@ -2,7 +2,7 @@
 // earlier run left behind. No credential is written down: the platform's own comes from the
 // environment, and the rest are made up on the spot.
 import { randomBytes } from 'node:crypto';
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
 
 const origin = process.env.E2E_BASE_URL ?? 'http://localhost';
 
@@ -96,10 +96,45 @@ export async function newBusiness(wanted: { name?: string; description?: string 
   );
   const [morning, afternoon] = slots;
   if (!morning || !afternoon) throw new Error('The dates were not created');
-  return { name, slug, owner, api, morning, afternoon, tourPath: `/t/${slug}/harbour-walk` };
+  const tourPath = `/t/${slug}/harbour-walk`;
+  return { name, slug, owner, api, morning, afternoon, tourId: tour.id, tourPath };
 }
 
 export type Business = Awaited<ReturnType<typeof newBusiness>>;
+
+// A one-pixel PNG, made here rather than downloaded.
+export const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+// As the dashboard does it: a signed upload straight to storage, then the API checks it.
+export async function addPhoto(business: Business, description: string) {
+  const base = `/api/tenant/packages/${business.tourId}/photos`;
+  const { photo, upload } = await business.api<{
+    photo: { id: string };
+    upload: { url: string; headers: Record<string, string> };
+  }>('POST', base, { contentType: 'image/png', bytes: png.length, description });
+  const sent = await fetch(upload.url, {
+    method: 'PUT',
+    headers: upload.headers,
+    body: Uint8Array.from(png),
+  });
+  if (!sent.ok) throw new Error(`The upload answered ${sent.status}`);
+  await business.api('POST', `${base}/${photo.id}/confirm`);
+}
+
+// Loaded, not only present: a photo whose address is refused shows nothing.
+export async function photosShown(scope: Locator) {
+  const images = scope.getByRole('img');
+  await expect(images.first()).toBeVisible();
+  return images.evaluateAll((all) =>
+    all.map((image) => {
+      const shown = image as HTMLImageElement;
+      return { alt: shown.alt, loaded: shown.complete && shown.naturalWidth > 0 };
+    }),
+  );
+}
 
 export async function book(business: Business, customerName: string, partySize = 2) {
   await client()('POST', `/api/t/${business.slug}/bookings`, {
@@ -108,6 +143,47 @@ export async function book(business: Business, customerName: string, partySize =
     customerName,
     customerEmail: `guest-${unique()}@example.com`,
   });
+}
+
+// The Stripe stand-in, as a browser on this machine reaches it.
+const stripeOrigin = process.env.E2E_STRIPE_URL ?? 'http://127.0.0.1:12112';
+
+export async function standin<T = unknown>(path: string, method = 'POST'): Promise<T> {
+  const response = await fetch(new URL(path, stripeOrigin), { method, redirect: 'manual' });
+  const text = await response.text();
+  if (response.status >= 400) throw new Error(`${method} ${path} answered ${response.status}`);
+  return (text.startsWith('{') ? JSON.parse(text) : undefined) as T;
+}
+
+// The owner connects the business's Stripe account and finishes onboarding at the stand-in.
+// Answers the account's id, which the API never shows.
+export async function connectStripe(business: Business): Promise<string> {
+  const { url } = await business.api<{ url: string }>('POST', '/api/tenant/stripe/connect');
+  const onboarding = new URL(url).pathname;
+  await standin(onboarding);
+  await business.api('POST', '/api/tenant/stripe/refresh');
+  return onboarding.split('/').at(-1) ?? '';
+}
+
+// A visitor books two places in the morning and pays at the stand-in. Answers the booking's id
+// once Stripe's word has confirmed it.
+export async function paidBooking(business: Business) {
+  const { booking } = await client()<{
+    booking: { reference: string; payment: { sessionId: string } };
+  }>('POST', `/api/t/${business.slug}/bookings`, {
+    slotId: business.morning.id,
+    partySize: 2,
+    customerName: 'Paula Payer',
+    customerEmail: `paula-${unique()}@example.com`,
+  });
+  await standin(`/checkout/${booking.payment.sessionId}/pay`);
+  type Listed = { bookings: { id: string; reference: string; status: string }[] };
+  const listed = async () =>
+    (await business.api<Listed>('GET', '/api/tenant/bookings')).bookings.find(
+      ({ reference }) => reference === booking.reference,
+    );
+  await expect.poll(async () => (await listed())?.status).toBe('CONFIRMED');
+  return (await listed())?.id ?? '';
 }
 
 export async function signIn(page: Page, account: Account) {

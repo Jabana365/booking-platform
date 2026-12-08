@@ -13,6 +13,7 @@ export function findActiveBusiness(db: PrismaClient, slug: string) {
       currency: true,
       brandColor: true,
       logoUrl: true,
+      chargesEnabled: true,
     },
   });
 }

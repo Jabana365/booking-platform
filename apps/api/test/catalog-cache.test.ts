@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import type { AvailabilityDto, PackageDto, PublicSlotDto } from '@booking/shared';
+import type {
+  AvailabilityDto,
+  PackageDto,
+  PhotoDto,
+  PhotoUploadDto,
+  PublicPackageDto,
+  PublicSlotDto,
+} from '@booking/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, describe, expect, it } from 'vitest';
+import { createCache } from '../src/plugins/cache.js';
 import { createPrisma } from '../src/plugins/prisma.js';
 import { createRedis } from '../src/plugins/redis.js';
 import { createPackage, createSlot } from './factories.js';
-import { business, client, signedIn, startApp } from './helpers.js';
-import { testDatabaseUrl, testRedisUrl } from './test-env.js';
+import { business, client, signedIn, startApp, uploadThrough } from './helpers.js';
+import { testDatabaseUrl, testRedisUrl, testStorage } from './test-env.js';
 
 const prisma = createPrisma(testDatabaseUrl, 5);
 const redis = createRedis(testRedisUrl);
@@ -42,7 +50,57 @@ const detail = (app: FastifyInstance, slug: string) =>
 const status = async (app: FastifyInstance, url: string) => (await app.inject({ url })).statusCode;
 
 describe('the public catalog', () => {
+  it('shows a photo added, described, reordered or removed through the app at once', async () => {
+    const app = await startApp(testStorage);
+    const { tenant, owner, pkg } = await shop(app);
+    for (const url of pages(tenant.slug)) await read(app, url);
+    const photosUrl = `/api/tenant/packages/${pkg.id}/photos`;
+    const shown = async () => {
+      const list = await read<{ packages: PublicPackageDto[] }>(app, `${base(tenant.slug)}/packages`);
+      const one = await read<{ package: PublicPackageDto }>(app, tour(tenant.slug));
+      const descriptions = one.package.photos.map((photo) => photo.description);
+      expect(list.packages[0]?.photos.map((photo) => photo.description)).toEqual(descriptions);
+      return descriptions;
+    };
+    const add = async (description: string) => {
+      const created = await owner.browser.send('POST', photosUrl, {
+        contentType: 'image/jpeg',
+        bytes: 3,
+        description,
+      });
+      const { photo, upload } = created.json<PhotoUploadDto>();
+      await uploadThrough(upload, Buffer.from([1, 2, 3]));
+      const done = await owner.browser.send('POST', `${photosUrl}/${photo.id}/confirm`);
+      return done.json<{ photo: PhotoDto }>().photo;
+    };
+
+    const first = await add('Dunes');
+    const second = await add('Camels');
+    expect(await shown()).toEqual(['Dunes', 'Camels']);
+
+    await owner.browser.send('PATCH', `${photosUrl}/${first.id}`, { description: 'Red dunes' });
+    expect(await shown()).toEqual(['Red dunes', 'Camels']);
+
+    await owner.browser.send('PUT', `${photosUrl}/order`, { ids: [second.id, first.id] });
+    expect(await shown()).toEqual(['Camels', 'Red dunes']);
+
+    await owner.browser.send('DELETE', `${photosUrl}/${second.id}`);
+    expect(await shown()).toEqual(['Red dunes']);
+  });
+
   // What shows that anything is cached at all: nothing in the app made these changes.
+  // A release that changes what is kept must not be handed what the one before it kept.
+  it('never serves a tour kept by the release before photos', async () => {
+    const app = await startApp(testStorage);
+    const { tenant } = await shop(app);
+    const before = createCache(redis, 300, () => undefined);
+    await before.read(`catalog:${tenant.id}`, 'list', async () => [{ slug: 'safari', title: 'Kept' }]);
+
+    const packages = await listed(app, tenant.slug);
+
+    expect(packages).toMatchObject([{ slug: 'safari', photos: [] }]);
+  });
+
   it('is not read from the database again for the next visitor', async () => {
     const app = await startApp();
     const { tenant, pkg } = await shop(app);

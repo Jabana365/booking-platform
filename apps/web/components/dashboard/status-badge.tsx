@@ -3,6 +3,10 @@ import { cn } from '@/lib/utils';
 
 export const bookingStatus: Record<BookingStatus, { label: string; classes: string }> = {
   PENDING: { label: 'Pending', classes: 'border-pending-line bg-pending text-pending-ink' },
+  AWAITING_PAYMENT: {
+    label: 'Awaiting payment',
+    classes: 'border-pending-line bg-pending text-pending-ink',
+  },
   CONFIRMED: { label: 'Confirmed', classes: 'border-confirmed bg-confirmed text-confirmed-ink' },
   COMPLETED: { label: 'Completed', classes: 'border-completed bg-completed text-completed-ink' },
   CANCELLED: {

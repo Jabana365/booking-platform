@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addPhotoSchema,
   createPackageSchema,
+  describePhotoSchema,
+  orderPhotosSchema,
+  photoParamsSchema,
   createSlotSchema,
   instantSchema,
   listSlotsQuerySchema,
@@ -143,5 +147,49 @@ describe('profile, params and empty query', () => {
   it('accepts no query keys', () => {
     expect(noQuerySchema.parse({})).toEqual({});
     expect(noQuerySchema.safeParse({ tenantId: 'x' }).success).toBe(false);
+  });
+});
+
+describe('photo schemas', () => {
+  const photo = { contentType: 'image/webp', bytes: 1000, description: 'Dunes at sunset' };
+  const id = () => crypto.randomUUID();
+
+  it('accepts a photo to add, trimming its description', () => {
+    expect(addPhotoSchema.parse({ ...photo, description: '  Dunes  ' })).toEqual({
+      ...photo,
+      description: 'Dunes',
+    });
+  });
+
+  it.each([
+    ['another type', { contentType: 'image/gif' }],
+    ['no bytes', { bytes: 0 }],
+    ['more than 20 MB', { bytes: 20_971_521 }],
+    ['an empty description', { description: '  ' }],
+    ['a description over 200 characters', { description: 'a'.repeat(201) }],
+    ['control characters', { description: 'a\u0000b' }],
+    ['an unknown key', { key: 'tenants/x' }],
+  ])('refuses a photo with %s', (_name, change) => {
+    expect(addPhotoSchema.safeParse({ ...photo, ...change }).success).toBe(false);
+  });
+
+  it('describes a photo with a description only', () => {
+    expect(describePhotoSchema.parse({ description: 'Camels' })).toEqual({ description: 'Camels' });
+    expect(describePhotoSchema.safeParse({ description: 'Camels', position: 1 }).success).toBe(false);
+  });
+
+  it('orders one to eight distinct photos', () => {
+    const ids = Array.from({ length: 8 }, id);
+    expect(orderPhotosSchema.parse({ ids })).toEqual({ ids });
+    expect(orderPhotosSchema.safeParse({ ids: [] }).success).toBe(false);
+    expect(orderPhotosSchema.safeParse({ ids: [...ids, id()] }).success).toBe(false);
+    expect(orderPhotosSchema.safeParse({ ids: [ids[0], ids[0]] }).success).toBe(false);
+    expect(orderPhotosSchema.safeParse({ ids: ['not-a-uuid'] }).success).toBe(false);
+  });
+
+  it('names a tour and one of its photos in the path', () => {
+    const params = { id: id(), photoId: id() };
+    expect(photoParamsSchema.parse(params)).toEqual(params);
+    expect(photoParamsSchema.safeParse({ ...params, photoId: 'x' }).success).toBe(false);
   });
 });

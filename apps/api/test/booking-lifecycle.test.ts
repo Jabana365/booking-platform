@@ -162,6 +162,7 @@ describe('the booking list', () => {
         packageId: pkg.id,
         packageTitle: pkg.title,
       },
+      payment: null,
     });
   });
 

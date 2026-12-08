@@ -1,22 +1,26 @@
-import type { createPackageSchema, PackageDto, Role, updatePackageSchema } from '@booking/shared';
+import type {
+  createPackageSchema,
+  PackageDto,
+  PhotoDto,
+  Role,
+  updatePackageSchema,
+} from '@booking/shared';
 import type { z } from 'zod';
 import type { Package, PrismaClient } from '../../generated/prisma/client.js';
 import { forbidden, type TenantContext } from '../../plugins/auth.js';
 import type { Cache } from '../../plugins/cache.js';
+import type { Storage } from '../../plugins/storage.js';
 import { writeAudit } from '../audit/repository.js';
+import { PhotoRepository } from '../photos/repository.js';
+import { toPhotoDto } from '../photos/service.js';
+import { catalogGroup } from '../storefront/service.js';
 import { isDuplicate } from '../tenants/repository.js';
 import { PackageRepository } from './repository.js';
 
-export function toPackageDto({
-  id,
-  slug,
-  title,
-  description,
-  priceCents,
-  durationMinutes,
-  isPublished,
-  createdAt,
-}: Package): PackageDto {
+export function toPackageDto(
+  { id, slug, title, description, priceCents, durationMinutes, isPublished, createdAt }: Package,
+  photos: PhotoDto[],
+): PackageDto {
   return {
     id,
     slug,
@@ -26,6 +30,7 @@ export function toPackageDto({
     durationMinutes,
     isPublished,
     createdAt: createdAt.toISOString(),
+    photos,
   };
 }
 
@@ -38,9 +43,24 @@ export function createPackageService(
   context: TenantContext,
   role: Role,
   cache: Pick<Cache, 'forget'>,
+  storage: Storage | null = null,
 ) {
   const repository = new PackageRepository(prisma, context);
-  const changedCatalog = () => cache.forget(`catalog:${context.tenantId}`);
+
+  // Without storage settings no address can be given, so no photo is shown.
+  async function withPhotos(packages: Package[]): Promise<PackageDto[]> {
+    const store = storage;
+    if (store === null || packages.length === 0) return packages.map((found) => toPackageDto(found, []));
+    const shown = await new PhotoRepository(prisma, context).listShown(packages.map(({ id }) => id));
+    return packages.map((found) =>
+      toPackageDto(
+        found,
+        shown.filter((photo) => photo.packageId === found.id).map((photo) => toPhotoDto(store, photo)),
+      ),
+    );
+  }
+  const one = async (found: Package) => (await withPhotos([found]))[0] as PackageDto;
+  const changedCatalog = () => cache.forget(catalogGroup(context.tenantId));
 
   // Prices and publishing do not rely on the route guard alone.
   function requireOwner(): void {
@@ -57,13 +77,13 @@ export function createPackageService(
 
   return {
     async list(): Promise<PackageDto[]> {
-      return (await repository.list()).map(toPackageDto);
+      return withPhotos(await repository.list());
     },
 
     async get(id: string): Promise<PackageDto> {
       const found = await repository.find(id);
       if (!found) throw packageNotFound();
-      return toPackageDto(found);
+      return one(found);
     },
 
     async create(input: z.infer<typeof createPackageSchema>): Promise<PackageDto> {
@@ -72,7 +92,7 @@ export function createPackageService(
         const dto = await prisma.$transaction(async (tx) => {
           const created = await new PackageRepository(tx, context).create(input);
           await writeAudit(tx, audit('package.created', created.id));
-          return toPackageDto(created);
+          return toPackageDto(created, []);
         });
         await changedCatalog();
         return dto;
@@ -91,13 +111,13 @@ export function createPackageService(
         const fields = Object.entries(changes)
           .filter(([key, value]) => before[key as keyof typeof changes] !== value)
           .map(([key]) => key);
-        if (fields.length === 0) return toPackageDto(before);
+        if (fields.length === 0) return before;
         const after = await packages.update(id, changes);
         await writeAudit(tx, { ...audit('package.updated', id), metadata: { fields } });
-        return toPackageDto(after);
+        return after;
       });
       await changedCatalog();
-      return dto;
+      return one(dto);
     },
   };
 }

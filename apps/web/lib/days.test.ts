@@ -70,6 +70,8 @@ describe('what may be done with a booking', () => {
 
   it.each([
     ['PENDING', ['confirm', 'cancel'], ['confirm', 'cancel']],
+    // Only its payment confirms it.
+    ['AWAITING_PAYMENT', ['cancel'], ['cancel']],
     ['CONFIRMED', ['cancel'], ['complete', 'cancel']],
     ['CANCELLED', [], []],
     ['COMPLETED', [], []],

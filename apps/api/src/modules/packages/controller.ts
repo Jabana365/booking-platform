@@ -9,16 +9,17 @@ import type { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { memberOnly, ownerOnly, principalOf, tenantContext } from '../../plugins/auth.js';
 import type { Cache } from '../../plugins/cache.js';
+import type { Storage } from '../../plugins/storage.js';
 import { createPackageService } from './service.js';
 
 type IdParams = z.infer<typeof idParamsSchema>;
 
 export function packageRoutes(
   app: FastifyInstance,
-  { prisma, cache }: { prisma: PrismaClient; cache: Cache },
+  { prisma, cache, storage }: { prisma: PrismaClient; cache: Cache; storage: Storage | null },
 ): void {
   const serviceFor = (request: FastifyRequest) =>
-    createPackageService(prisma, tenantContext(request), principalOf(request).role, cache);
+    createPackageService(prisma, tenantContext(request), principalOf(request).role, cache, storage);
 
   app.get(
     '/tenant/packages',

@@ -40,6 +40,8 @@ const started = (booking: Booked, now: Date) => new Date(booking.slot.startsAt) 
 // The API's own rules, so that nothing is offered that it would refuse.
 export function allowedActions(booking: Booked, now: Date): Action[] {
   if (booking.status === 'PENDING') return ['confirm', 'cancel'];
+  // Only its payment confirms it.
+  if (booking.status === 'AWAITING_PAYMENT') return ['cancel'];
   if (booking.status !== 'CONFIRMED') return [];
   return started(booking, now) ? ['complete', 'cancel'] : ['cancel'];
 }

@@ -201,4 +201,40 @@ describe('database schema', () => {
     await expect(createPackage(prisma, b.tenant.id, slug)).resolves.toBeDefined();
     await expect(createPackage(prisma, a.tenant.id, slug)).rejects.toThrow(/unique/i);
   });
+
+  describe('tour photos', () => {
+    const photo = (tenantId: string, packageId: string, key: string, contentType = 'image/jpeg') =>
+      prisma.tourPhoto.create({
+        data: { tenantId, packageId, key, contentType, bytes: 10, description: 'A dune', position: 0 },
+      });
+    const keyFor = (tenantId: string, packageId: string) =>
+      `tenants/${tenantId}/tours/${packageId}/${randomUUID()}.jpg`;
+
+    it('keeps a photo whose key sits under its own business and tour', async () => {
+      await expect(
+        photo(a.tenant.id, a.pkg.id, keyFor(a.tenant.id, a.pkg.id)),
+      ).resolves.toMatchObject({ confirmedAt: null });
+    });
+
+    it('refuses a key under another business or tour', async () => {
+      await expect(photo(a.tenant.id, a.pkg.id, keyFor(b.tenant.id, a.pkg.id))).rejects.toThrow(
+        /TourPhoto_key_within_tour/,
+      );
+      await expect(photo(a.tenant.id, a.pkg.id, keyFor(a.tenant.id, b.pkg.id))).rejects.toThrow(
+        /TourPhoto_key_within_tour/,
+      );
+    });
+
+    it('refuses a photo for another business tour', async () => {
+      await expect(photo(a.tenant.id, b.pkg.id, keyFor(a.tenant.id, b.pkg.id))).rejects.toThrow(
+        /foreign key/i,
+      );
+    });
+
+    it('refuses a photo of another type', async () => {
+      await expect(
+        photo(a.tenant.id, a.pkg.id, keyFor(a.tenant.id, a.pkg.id), 'image/gif'),
+      ).rejects.toThrow(/TourPhoto_content_type/);
+    });
+  });
 });

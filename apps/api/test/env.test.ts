@@ -227,6 +227,102 @@ describe('sending email', () => {
   });
 });
 
+describe('photo storage', () => {
+  const photos = {
+    PHOTOS_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
+    PHOTOS_REGION: 'ams3',
+    PHOTOS_BUCKET: 'photos',
+    PHOTOS_KEY: 's3cretkey',
+    PHOTOS_SECRET: 's3cretsecret',
+    MEDIA_BASE_URL: 'https://media.example.com/photos',
+  };
+
+  it('is configured by all its settings together', () => {
+    expect(loadEnv({ ...base, ...photos }).storage).toEqual({
+      endpoint: 'https://ams3.digitaloceanspaces.com',
+      uploadEndpoint: 'https://ams3.digitaloceanspaces.com',
+      region: 'ams3',
+      bucket: 'photos',
+      key: 's3cretkey',
+      secret: 's3cretsecret',
+      mediaBaseUrl: 'https://media.example.com/photos',
+    });
+  });
+
+  it('may upload through another address than the API uses', () => {
+    const env = loadEnv({ ...base, ...photos, PHOTOS_UPLOAD_ENDPOINT: 'http://localhost:59000' });
+    expect(env.storage?.uploadEndpoint).toBe('http://localhost:59000');
+  });
+
+  it('is off when none is set, and empty counts as unset', () => {
+    expect(loadEnv(base).storage).toBeNull();
+    const empty = Object.fromEntries(Object.keys(photos).map((name) => [name, '']));
+    expect(loadEnv({ ...base, ...empty }).storage).toBeNull();
+  });
+
+  it.each(Object.keys(photos))('is refused without %s, printing no value', (name) => {
+    const run = () => loadEnv({ ...base, ...photos, [name]: '' });
+    expect(run).toThrow(/PHOTOS_\* and MEDIA_BASE_URL: set all or none/);
+    expect(run).not.toThrow(/s3cret/);
+  });
+
+  it.each([
+    ['PHOTOS_ENDPOINT', 'ftp://example.com'],
+    ['PHOTOS_ENDPOINT', 'https://example.com/path'],
+    ['PHOTOS_UPLOAD_ENDPOINT', 'example.com'],
+    ['MEDIA_BASE_URL', 'javascript:alert(1)'],
+    ['MEDIA_BASE_URL', 'https://media.example.com/photos/'],
+  ])('rejects %s=%s', (name, value) => {
+    expect(() => loadEnv({ ...base, ...photos, [name]: value })).toThrow(new RegExp(name));
+  });
+
+  it('has a 5 MB upload limit by default, within bounds', () => {
+    expect(loadEnv(base).UPLOAD_MAX_BYTES).toBe(5_242_880);
+    expect(loadEnv({ ...base, UPLOAD_MAX_BYTES: '20971520' }).UPLOAD_MAX_BYTES).toBe(20_971_520);
+    for (const value of ['0', '20971521', '1.5']) {
+      expect(() => loadEnv({ ...base, UPLOAD_MAX_BYTES: value })).toThrow(/UPLOAD_MAX_BYTES/);
+    }
+  });
+});
+
+describe('payments', () => {
+  const stripe = { STRIPE_SECRET_KEY: 'sk_test_s3cret', STRIPE_WEBHOOK_SECRET: 'whsec_s3cret' };
+
+  it('Stripe settings come together or not at all', () => {
+    expect(loadEnv({ ...base, ...stripe }).stripe).toEqual({
+      secretKey: 'sk_test_s3cret',
+      webhookSecret: 'whsec_s3cret',
+      feeBps: 0,
+    });
+    expect(loadEnv(base).stripe).toBeNull();
+    for (const name of Object.keys(stripe)) {
+      const run = () => loadEnv({ ...base, ...stripe, [name]: '' });
+      expect(run).toThrow(/STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET: set both or neither/);
+      expect(run).not.toThrow(/s3cret/);
+    }
+  });
+
+  it('may reach Stripe at the stand-in', () => {
+    const env = loadEnv({ ...base, ...stripe, STRIPE_API_URL: 'http://stripe:12111' });
+    expect(env.stripe?.apiUrl).toBe('http://stripe:12111');
+    expect(() => loadEnv({ ...base, ...stripe, STRIPE_API_URL: 'stripe:12111' })).toThrow(/STRIPE_API_URL/);
+  });
+
+  it.each(['sk_live_s3cret', 'rk_live_s3cret'])('a live key is refused: %s', (key) => {
+    const run = () => loadEnv({ ...base, ...stripe, STRIPE_SECRET_KEY: key });
+    expect(run).toThrow(/STRIPE_SECRET_KEY/);
+    expect(run).not.toThrow(/s3cret/);
+  });
+
+  it('PLATFORM_FEE_BPS defaults to 0 and stays within 0 and 10000', () => {
+    expect(loadEnv(base).PLATFORM_FEE_BPS).toBe(0);
+    expect(loadEnv({ ...base, ...stripe, PLATFORM_FEE_BPS: '250' }).stripe?.feeBps).toBe(250);
+    for (const value of ['-1', '10001', '2.5']) {
+      expect(() => loadEnv({ ...base, PLATFORM_FEE_BPS: value })).toThrow(/PLATFORM_FEE_BPS/);
+    }
+  });
+});
+
 describe('loadSeedEnv', () => {
   const seed = {
     DATABASE_URL: 'postgresql://u@localhost:5432/x',

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createBookingSchema,
   createInquirySchema,
+  dayParamSchema,
   listBookingsQuerySchema,
   listInquiriesQuerySchema,
   updateBookingStatusSchema,
@@ -70,6 +71,10 @@ describe('booking status and lists', () => {
     expect(updateBookingStatusSchema.safeParse({ status: 'PENDING' }).success).toBe(false);
   });
 
+  it('leaves awaiting payment to the payment, never to a person', () => {
+    expect(updateBookingStatusSchema.safeParse({ status: 'AWAITING_PAYMENT' }).success).toBe(false);
+  });
+
   it.each([listBookingsQuerySchema, listInquiriesQuerySchema])('pages a list', (schema) => {
     expect(schema.parse({})).toEqual({ limit: 25 });
     expect(schema.parse({ limit: '100', cursor: id })).toEqual({ limit: 100, cursor: id });
@@ -85,3 +90,55 @@ describe('booking status and lists', () => {
     }
   });
 });
+
+describe('the bookings list filters', () => {
+  it('takes a day range, a tour and a payment state', () => {
+    const query = { from: '2030-01-02', to: '2030-01-02', packageId: id, payment: 'NONE' };
+
+    expect(listBookingsQuerySchema.parse(query)).toEqual({ ...query, limit: 25 });
+    expect(listBookingsQuerySchema.parse({ from: '2030-01-02' })).toEqual({
+      from: '2030-01-02',
+      limit: 25,
+    });
+  });
+
+  it.each(['OPEN', 'PAID', 'REFUNDED', 'REFUND_FAILED', 'NONE'])('takes the payment state %s', (payment) => {
+    expect(listBookingsQuerySchema.safeParse({ payment }).success).toBe(true);
+  });
+
+  it.each([
+    { from: '2030-01-03', to: '2030-01-02' },
+    { from: '2030-02-30' },
+    { to: 'x' },
+    { from: '2030-1-2' },
+    { payment: 'EXPIRED' },
+    { payment: 'paid' },
+    { packageId: 'not-a-uuid' },
+    { slug: 'x' },
+  ])('refuses %j', (query) => {
+    expect(listBookingsQuerySchema.safeParse(query).success).toBe(false);
+  });
+
+  it('knows a real day from one that is not', () => {
+    expect(dayParamSchema.safeParse('2030-01-02').success).toBe(true);
+    expect(dayParamSchema.safeParse('2030-02-30').success).toBe(false);
+  });
+});
+
+describe('the questions list filters', () => {
+  it('takes a day range and a tour', () => {
+    const query = { from: '2030-01-02', to: '2030-01-03', packageId: id };
+
+    expect(listInquiriesQuerySchema.parse(query)).toEqual({ ...query, limit: 25 });
+  });
+
+  it.each([
+    { from: '2030-01-03', to: '2030-01-02' },
+    { from: '2030-02-30' },
+    { packageId: 'not-a-uuid' },
+    { payment: 'PAID' },
+  ])('refuses %j', (query) => {
+    expect(listInquiriesQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
+

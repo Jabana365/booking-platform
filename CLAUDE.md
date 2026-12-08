@@ -6,7 +6,7 @@
 > Approved brief and decisions: `docs/BRIEF.md`.
 
 **Goal:** Multi-tenant SaaS where travel/service businesses run a public booking storefront at `/t/<slug>` and manage inquiries, bookings and availability from a protected dashboard.
-**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 (MVP) complete, merged into `main` and tagged `phase-1`: foundation, auth, tenant provisioning, staff, the booking engine, dashboard views and the web app (plans 1, 2 and 3a to 3c, see `docs/superpowers/plans/`), request limits and safe resending (plan 4a), the catalog cache and email (plan 4b), release images, backups, the load test and the deploy guide (plan 5, part A), and a server simulated with Docker (plan of 2026-12-04), which replaces Part B of plan 5: the project will not go live. Phase 2 not started.
+**Users:** Tenant businesses (owner/staff) and their public customers. Platform operator = `SUPER_ADMIN`.   **Status:** Phase 0 complete (tag `phase-0`). Phase 1 (MVP) complete, merged into `main` and tagged `phase-1`: foundation, auth, tenant provisioning, staff, the booking engine, dashboard views and the web app (plans 1, 2 and 3a to 3c, see `docs/superpowers/plans/`), request limits and safe resending (plan 4a), the catalog cache and email (plan 4b), release images, backups, the load test and the deploy guide (plan 5, part A), and a server simulated with Docker (plan of 2026-12-04), which replaces Part B of plan 5: the project will not go live. Phase 2 (payments, tour photos, dashboard filters; plans of 2026-12-05 and 2026-12-08) complete on branch `phase-2-payments`, to be merged and tagged `phase-2`. Phase 3 not started.
 **Live at:** not deployed (showcase; tested against a simulated server)
 
 ## Stack
@@ -20,8 +20,8 @@
 | Cache / limits | Redis 7 via `ioredis` — rate limits, public catalog cache; request keys live on the booking in Postgres |
 | Auth | `@fastify/jwt` (15 min access) + rotating hashed refresh tokens, Argon2id, HttpOnly Secure SameSite=Strict cookies |
 | Email | Resend, sent from a Postgres `outbox` table by an in-process worker |
-| Payments (Phase 2) | Stripe Checkout + signed webhooks. Tenant payouts via Connect Standard — pending user confirmation |
-| Uploads (Phase 2) | DigitalOcean Spaces, presigned PUT, tenant-prefixed keys |
+| Payments | Stripe Connect (v1 accounts with controller properties, direct charges), Checkout Sessions, signed webhooks; tested against a stand-in and once by hand in Stripe's test mode |
+| Uploads | S3-compatible storage (DigitalOcean Spaces in the guide), signed PUT links, public photos read straight from storage; a stand-in for tests |
 | Infra | Docker Compose on one DO droplet (Ubuntu 24.04, 2 vCPU / 4 GB): Caddy, web, api, Postgres, Redis |
 | Testing | Vitest, Playwright, k6 (run from a different machine than the droplet) |
 | Package manager | pnpm workspaces (no Turborepo) |
@@ -33,7 +33,7 @@ booking-platform/
   apps/api/            Fastify: src/{modules,plugins,config}, prisma/, Dockerfile
   apps/web/            Next.js: app/{t/[tenantSlug],login,dashboard,admin}, components, lib, e2e, Dockerfile
   packages/shared/     Zod schemas + types
-  ops/                 backup-pg.sh, restore-check.sh, test-backup.sh, k6/, sim/
+  ops/                 backup-pg.sh, restore-check.sh, test-backup.sh, k6/, sim/, stripe-standin/, storage-standin.yml, stripe-standin.yml
   docs/                BRIEF.md (approved recommendation), DEPLOY.md, TESTING.md
   docker-compose.yml  Caddyfile  .env.example
 ```
@@ -65,7 +65,7 @@ ops/test-backup.sh                                       # backup and restore, a
 k6 run ops/k6/booking-1000.js                            # load test; settings in the script, steps in docs/DEPLOY.md
 
 node ops/sim/run.mjs all                                 # a server simulated with Docker, see docs/TESTING.md
-node --test ops/sim/                                     # the simulation's own tests
+node --test ops/sim/ ops/stripe-standin/                 # the simulation's and the Stripe stand-in's own tests
 ```
 The journeys run against `E2E_BASE_URL` (default `http://localhost`) on a throwaway stack with the raised `RATE_LIMIT_*` values that `.github/workflows/ci.yml` writes, create their own businesses, and need `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` in the shell. Set `E2E_CHROMIUM_PATH` to use a browser already installed instead of `playwright install chromium`.
 Both seed commands read `SUPERADMIN_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` (12 to 128 characters) from the shell or `.env`.

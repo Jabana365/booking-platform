@@ -1,14 +1,17 @@
 import type {
   AvailabilityDto,
   PublicPackageDto,
+  PublicPhotoDto,
   PublicSlotDto,
   StorefrontDto,
 } from '@booking/shared';
 import type { Package, PrismaClient, Slot } from '../../generated/prisma/client.js';
 import { publicScope, type TenantScope } from '../../plugins/auth.js';
 import type { Cache } from '../../plugins/cache.js';
+import type { Storage } from '../../plugins/storage.js';
 import { PackageRepository } from '../packages/repository.js';
 import { packageNotFound } from '../packages/service.js';
+import { PhotoRepository } from '../photos/repository.js';
 import { SlotRepository } from '../slots/repository.js';
 import { monthOf, monthRange } from '../slots/zone.js';
 import { findActiveBusiness } from './repository.js';
@@ -18,35 +21,48 @@ const SLOTS_A_MONTH = 1000;
 
 type Business = Awaited<ReturnType<typeof findActiveBusiness>>;
 
-// A suspended business is answered exactly like one that does not exist.
-function storefrontOf(business: Business): { scope: TenantScope; storefront: StorefrontDto } {
+// A suspended business is answered exactly like one that does not exist. Visitors pay only where
+// the platform takes payments at all and Stripe lets the business take charges.
+function storefrontOf(
+  business: Business,
+  paymentsOn: boolean,
+): { scope: TenantScope; storefront: StorefrontDto } {
   if (!business) throw Object.assign(new Error('Business not found'), { statusCode: 404 });
-  const { id, ...storefront } = business;
-  return { scope: publicScope(id), storefront };
+  // Field by field: whatever else is read about the business stays inside.
+  const { id, slug, name, timezone, currency, brandColor, logoUrl, chargesEnabled } = business;
+  // A profile kept by the release before has no chargesEnabled, and takes no payment.
+  const paysOnline = paymentsOn && chargesEnabled === true;
+  return {
+    scope: publicScope(id),
+    storefront: { slug, name, timezone, currency, brandColor, logoUrl, paysOnline },
+  };
 }
 
 // For taking a booking or a question: a business suspended a moment ago takes none, whatever a
 // cache still says.
-export async function resolveStorefront(prisma: PrismaClient, slug: string) {
-  return storefrontOf(await findActiveBusiness(prisma, slug));
+export async function resolveStorefront(prisma: PrismaClient, slug: string, paymentsOn: boolean) {
+  return storefrontOf(await findActiveBusiness(prisma, slug), paymentsOn);
 }
 
 // For showing a page.
-export async function showStorefront(prisma: PrismaClient, cache: Cache, slug: string) {
+export async function showStorefront(
+  prisma: PrismaClient,
+  cache: Cache,
+  slug: string,
+  paymentsOn: boolean,
+) {
   return storefrontOf(
     await cache.read(`business:${slug}`, 'profile', () => findActiveBusiness(prisma, slug)),
+    paymentsOn,
   );
 }
 
 // Fields are picked one by one: ids, counts and draft state stay inside.
-function toPublicPackage({
-  slug,
-  title,
-  description,
-  priceCents,
-  durationMinutes,
-}: Package): PublicPackageDto {
-  return { slug, title, description, priceCents, durationMinutes };
+function toPublicPackage(
+  { slug, title, description, priceCents, durationMinutes }: Package,
+  photos: PublicPhotoDto[],
+): PublicPackageDto {
+  return { slug, title, description, priceCents, durationMinutes, photos };
 }
 
 function toPublicSlot({ id, startsAt, capacity, booked }: Slot): PublicSlotDto {
@@ -54,15 +70,41 @@ function toPublicSlot({ id, startsAt, capacity, booked }: Slot): PublicSlotDto {
 }
 
 // Tours may come from the cache. Dates and places left are always read from the database.
-export function createCatalog(prisma: PrismaClient, scope: TenantScope, cache: Cache) {
+// Raise the version whenever what is kept changes shape, so that values kept by the release before
+// are never read; they expire on their own.
+export const catalogGroup = (tenantId: string) => `catalog:v2:${tenantId}`;
+
+export function createCatalog(
+  prisma: PrismaClient,
+  scope: TenantScope,
+  cache: Cache,
+  storage: Storage | null,
+) {
   const packages = new PackageRepository(prisma, scope);
+  const photos = new PhotoRepository(prisma, scope);
+
+  // Photos are public like the rest of a tour, so they are cached with it. Without storage settings
+  // no address can be given, so none is shown.
+  async function shown(rows: Package[]): Promise<PublicPackageDto[]> {
+    const store = storage;
+    if (store === null || rows.length === 0) return rows.map((row) => toPublicPackage(row, []));
+    const all = await photos.listShown(rows.map(({ id }) => id));
+    return rows.map((row) =>
+      toPublicPackage(
+        row,
+        all
+          .filter((photo) => photo.packageId === row.id)
+          .map(({ key, description }) => ({ url: store.publicUrl(key), description })),
+      ),
+    );
+  }
   const slots = new SlotRepository(prisma, scope);
-  const group = `catalog:${scope.tenantId}`;
+  const group = catalogGroup(scope.tenantId);
 
   async function published(slug: string) {
     const found = await cache.read(group, `package:${slug}`, async () => {
       const row = await packages.findPublished(slug);
-      return row && { id: row.id, shown: toPublicPackage(row) };
+      return row && { id: row.id, shown: (await shown([row]))[0] as PublicPackageDto };
     });
     if (!found) throw packageNotFound();
     return found;
@@ -71,7 +113,7 @@ export function createCatalog(prisma: PrismaClient, scope: TenantScope, cache: C
   return {
     async list(): Promise<PublicPackageDto[]> {
       const listed = await cache.read(group, 'list', async () =>
-        (await packages.listPublished()).map(toPublicPackage),
+        shown(await packages.listPublished()),
       );
       return listed ?? [];
     },

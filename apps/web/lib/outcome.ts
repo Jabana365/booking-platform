@@ -20,6 +20,10 @@ export function requestProblem(error: unknown, kind: 'booking' | 'question'): Pr
     if (booking && status === 404 && message === 'Slot not found') {
       return chooseAgain('That date is no longer open. Choose another.');
     }
+    if (booking && status === 409 && message === 'This business cannot take payment right now') {
+      // Stripe refused the checkout: sending again cannot help, the business has to look at it.
+      return { next: 'ask', message: 'This business cannot take payment right now. Please ask the business.' };
+    }
     if (status === 409) {
       return retry(
         booking

@@ -118,3 +118,38 @@ test('the restore settings are filled line by line, and a line the guide no long
   }
   assert.throws(() => replace(settings.replace('SPACES_SECRET=\n', ''), rules), /no longer says "SPACES_SECRET="/);
 });
+
+test('turns photos on with the stand-in bucket, which browsers reach at another address', () => {
+  const guide = readFileSync(join(import.meta.dirname, '../../docs/DEPLOY.md'), 'utf8');
+  const script = fromGuide(guide, 'photos');
+
+  assert.doesNotMatch(script, /nano/);
+  for (const line of [
+    'fill PHOTOS_ENDPOINT "$SIM_STORE"',
+    'fill PHOTOS_UPLOAD_ENDPOINT "$SIM_UPLOAD"',
+    'fill PHOTOS_KEY "$SIM_PHOTOS_KEY"',
+    'fill PHOTOS_SECRET "$SIM_PHOTOS_SECRET"',
+    'fill MEDIA_BASE_URL "$SIM_MEDIA"',
+    'docker compose up -d --wait --no-build api web',
+    'curl -fsSk https://localhost/api/ready',
+  ]) {
+    assert.ok(script.includes(line), line);
+  }
+});
+
+test('turns payments on with the stand-in Stripe, which the API reaches by its address', () => {
+  const guide = readFileSync(join(import.meta.dirname, '../../docs/DEPLOY.md'), 'utf8');
+  const script = fromGuide(guide, 'payments');
+
+  assert.doesNotMatch(script, /nano/);
+  for (const line of [
+    'fill STRIPE_SECRET_KEY "$SIM_STRIPE_KEY"',
+    'fill STRIPE_WEBHOOK_SECRET "$SIM_STRIPE_SECRET"',
+    'fill STRIPE_API_URL "$SIM_STRIPE"',
+    'fill PLATFORM_FEE_BPS 250',
+    'docker compose up -d --wait --no-build api web',
+    'curl -fsSk https://localhost/api/ready',
+  ]) {
+    assert.ok(script.includes(line), line);
+  }
+});

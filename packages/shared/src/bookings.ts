@@ -7,6 +7,7 @@ import {
   type BookingStatus,
   type InquiryStatus,
 } from './enums.js';
+import type { PaymentDto } from './payments.js';
 import { slugSchema } from './tenants.js';
 
 // A browser sends the same key with the same request until it hears that it arrived. Loose, because
@@ -22,9 +23,10 @@ export const createBookingSchema = z.strictObject({
   notes: textSchema(1000).optional(),
 });
 
-// A booking starts as PENDING and never returns to it.
+// A booking starts as PENDING or AWAITING_PAYMENT and never returns to either; only its payment
+// takes it out of AWAITING_PAYMENT to CONFIRMED.
 export const updateBookingStatusSchema = z.strictObject({
-  status: bookingStatusSchema.exclude(['PENDING']),
+  status: bookingStatusSchema.exclude(['PENDING', 'AWAITING_PAYMENT']),
 });
 
 export const createInquirySchema = z.strictObject({
@@ -43,17 +45,42 @@ const page = {
   limit: z.coerce.number().int().min(1).max(100).default(25),
 };
 
-export const listBookingsQuerySchema = z.strictObject({
-  status: bookingStatusSchema.optional(),
-  // Only bookings whose slot has started, which are the ones that can be completed.
-  started: z.literal('true').optional(),
-  ...page,
-});
+// A day in the business's own calendar. `z.iso.date()` refuses a day that does not exist.
+export const dayParamSchema = z.iso.date();
 
-export const listInquiriesQuerySchema = z.strictObject({
-  status: inquiryStatusSchema.optional(),
-  ...page,
-});
+const days = { from: dayParamSchema.optional(), to: dayParamSchema.optional() };
+const inOrder = ({ from, to }: { from?: string | undefined; to?: string | undefined }) =>
+  from === undefined || to === undefined || from <= to;
+const notInOrder = { error: 'The first day is after the last', path: ['to'] };
+
+// A payment that expired is not here: its booking is cancelled and is found by its status.
+// NONE is a booking with no payment at all, which is every booking of the request flow.
+export const BOOKING_PAYMENT_FILTERS = ['OPEN', 'PAID', 'REFUNDED', 'REFUND_FAILED', 'NONE'] as const;
+export const bookingPaymentFilterSchema = z.enum(BOOKING_PAYMENT_FILTERS);
+export type BookingPaymentFilter = z.infer<typeof bookingPaymentFilterSchema>;
+
+export const listBookingsQuerySchema = z
+  .strictObject({
+    status: bookingStatusSchema.optional(),
+    // Only bookings whose slot has started, which are the ones that can be completed.
+    started: z.literal('true').optional(),
+    // The days the departure falls on, both included.
+    ...days,
+    packageId: z.uuid().optional(),
+    payment: bookingPaymentFilterSchema.optional(),
+    ...page,
+  })
+  .refine(inOrder, notInOrder);
+
+export const listInquiriesQuerySchema = z
+  .strictObject({
+    status: inquiryStatusSchema.optional(),
+    // The days the question was asked on, both included.
+    ...days,
+    packageId: z.uuid().optional(),
+    ...page,
+  })
+  .refine(inOrder, notInOrder);
 
 export interface BookingConfirmationDto {
   reference: string;
@@ -63,6 +90,8 @@ export interface BookingConfirmationDto {
   partySize: number;
   totalCents: number;
   currency: string;
+  // At a business that takes payment: where to pay, until when the places are held.
+  payment: { sessionId: string; url: string; expiresAt: string } | null;
 }
 
 // Customer fields are null once a person has been erased.
@@ -79,6 +108,7 @@ export interface BookingDto {
   notes: string | null;
   createdAt: string;
   slot: { id: string; startsAt: string; packageId: string; packageTitle: string };
+  payment: PaymentDto | null;
 }
 
 export interface InquiryDto {

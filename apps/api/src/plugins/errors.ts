@@ -1,6 +1,11 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Prisma } from '../generated/prisma/client.js';
 import { LimiterUnavailable } from './limiter.js';
+import { StorageUnavailable } from './storage.js';
+import { PaymentRefused, PaymentsUnavailable } from './stripe.js';
+
+// A feature switched off by its settings, such as photos: said plainly, not logged as a failure.
+export class NotSetUp extends Error {}
 
 const clientErrorCodes: Record<number, string> = {
   401: 'UNAUTHORIZED',
@@ -50,6 +55,27 @@ export function registerErrorHandlers(app: FastifyInstance): void {
       return reply
         .code(503)
         .send({ error: { code: 'UNAVAILABLE', message: 'The service is busy, please try again' } });
+    }
+    if (error instanceof NotSetUp) {
+      return reply.code(503).send({ error: { code: 'UNAVAILABLE', message: error.message } });
+    }
+    if (error instanceof StorageUnavailable) {
+      request.log.error({ err: error }, 'photo storage unavailable');
+      return reply.code(503).send({
+        error: { code: 'UNAVAILABLE', message: 'Photo storage did not answer, please try again' },
+      });
+    }
+    if (error instanceof PaymentsUnavailable) {
+      request.log.error({ err: error }, 'Stripe unavailable');
+      return reply.code(503).send({
+        error: { code: 'UNAVAILABLE', message: 'Stripe did not answer, please try again' },
+      });
+    }
+    // Stripe's own words for what it would not do. Only a business's members and Stripe itself
+    // are answered this way: a visitor's request turns a refusal into words of its own first.
+    if (error instanceof PaymentRefused) {
+      request.log.warn({ err: error }, 'Stripe refused');
+      return reply.code(409).send({ error: { code: 'CONFLICT', message: error.message } });
     }
     const status = error.statusCode ?? 500;
     if (status >= 400 && status < 500) {

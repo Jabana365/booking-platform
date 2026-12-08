@@ -8,6 +8,7 @@
 // limits of ops/k6/limits.env and with email off. It creates businesses of its own.
 import { check, sleep } from 'k6';
 import { hexEncode, randomBytes } from 'k6/crypto';
+import { b64decode } from 'k6/encoding';
 import exec from 'k6/execution';
 import http from 'k6/http';
 import { Counter } from 'k6/metrics';
@@ -26,6 +27,11 @@ const CAPACITY = 500;
 const RUSH_PLACES = 20;
 const RUSH_USERS = 50;
 const SIGNED_IN_FOR_MS = 10 * 60 * 1000;
+const PHOTOS = 3;
+// A one-pixel PNG. Visitors never fetch photos here: browsers load them from storage, not the server.
+const PNG = b64decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+);
 
 const rushBooked = new Counter('rush_booked');
 const rushGaveUp = new Counter('rush_gave_up');
@@ -112,7 +118,8 @@ function caller(kind) {
       headers: {
         ...headers,
         origin: BASE_URL,
-        'content-type': 'application/json',
+        // As the browser does: a request with no body says nothing of its type.
+        ...(rest.body === undefined ? {} : { 'content-type': 'application/json' }),
         'x-csrf-token': csrf.json('csrfToken'),
       },
     });
@@ -124,6 +131,30 @@ function caller(kind) {
 function need(response, what) {
   if (response.status >= 200 && response.status < 300) return response;
   throw new Error(`${what} answered ${response.status}: ${String(response.body).slice(0, 200)}`);
+}
+
+// As the dashboard does it. Where photos are not set up, the API says so and tours go without.
+function addPhotos(api, tourId) {
+  const path = `/api/tenant/packages/${tourId}/photos`;
+  for (let p = 1; p <= PHOTOS; p += 1) {
+    const added = api.write('POST', path, {
+      name: 'add photo',
+      body: { contentType: 'image/png', bytes: PNG.byteLength, description: `Load photo ${p}` },
+      expected: http.expectedStatuses(201, 503),
+    });
+    if (added.status === 503) return false;
+    need(added, 'adding a photo');
+    const upload = http.put(added.json('upload.url'), PNG, {
+      headers: added.json('upload.headers'),
+      tags: { kind: 'setup', name: 'upload photo' },
+    });
+    need(upload, 'uploading a photo');
+    need(
+      api.write('POST', `${path}/${added.json('photo.id')}/confirm`, { name: 'confirm photo' }),
+      'confirming a photo',
+    );
+  }
+  return true;
 }
 
 function signIn(account, kind) {
@@ -142,6 +173,7 @@ export function setup() {
   );
   const businesses = [];
   let rushDate;
+  let photos = true;
 
   for (let n = 1; n <= BUSINESSES; n += 1) {
     const slug = `load-${run}-${n}`;
@@ -170,6 +202,7 @@ export function setup() {
         }),
         'making a tour',
       );
+      if (photos) photos = addPhotos(api, made.json('package.id'));
       const path = `/api/tenant/packages/${made.json('package.id')}/slots`;
       const everyDay = [1, 2, 3, 4, 5, 6, 7];
       const daily = { weekdays: everyDay, time: '10:00', from: day(1), until: day(DAYS) };
@@ -202,6 +235,7 @@ export function setup() {
     }
     businesses.push({ slug, name, owner, tours });
   }
+  console.log(photos ? `${PHOTOS} photos added to every tour` : 'photos are not set up');
   return { businesses, rushDate };
 }
 

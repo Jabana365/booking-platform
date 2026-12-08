@@ -543,3 +543,35 @@ Known limitations that are accepted for now.
 **Measured (Apple M5, 2 of its cores and 4 GB for the server, k6 on the same computer, 1,000 users, https):** reads p95 60 ms, writes p95 17 ms, 74,916 requests, none failed, 20 of the last 20 places booked; all 82 checks passed. Replaces the plain-http rehearsal above as the figure to quote.
 **Revisit when:** a real server is rented.
 
+
+## [2026-12-05] Photos: signed uploads with AWS's S3 client, public objects, a key of their own
+**Context:** Phase 2 tour photos (plan 2a); no real bucket is ever used.
+**Choice:** The API signs a PUT link (10 minutes, type and size signed, public-read in the signed query) for a key it chooses, and checks the stored object before a photo counts. Photos are public and browsers read them straight from `MEDIA_BASE_URL`; the web server neither resizes nor stores them. Requests go through `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`, pinned at 3.1180.0: the newest release was younger than pnpm's minimum release age, and installing it made pnpm write an exclusion list that would weaken that guard. Photos have their own `PHOTOS_*` key, never the backup key, because the API faces the internet. rclone's S3 server stands in for Spaces in tests, CI and the simulation, with a second rclone server reading the same folder without keys.
+**Alternatives considered:** Signing requests with `node:crypto` (security code to get exactly right); proxying uploads through the API (memory and bandwidth on a 4 GB server); resizing through Next (CPU on the web server under load); one key for photos and backups.
+**Trade-offs accepted:** About 3.4 MB of SDK. Phones get the full-size file (5 MB cap). The stand-in is checked to refuse a body larger, or of another type, than signed; Spaces itself is not tested.
+**Revisit when:** images need resizing, or the SDK has an advisory.
+
+
+## [2026-12-05] Payments: Stripe Connect with v1 accounts, direct charges, one small interface
+**Context:** Phase 2 payments (plan 2b); everything in Stripe's test mode, the project never goes live.
+**Choice:** Each business connects its own Stripe account, created through the v1 Accounts API with controller properties (full Stripe dashboard, the business pays Stripe's fees, Stripe carries losses and collects requirements: what a "Standard" account was). Checkout Sessions, payments and refunds are made on that account (direct charges); the platform adds an application fee only when `PLATFORM_FEE_BPS` is above 0. All Stripe calls go through `apps/api/src/plugins/stripe.ts` (`stripe` 23.2.0, API version 2026-11-18.endive); live keys are refused at startup. A stand-in (`ops/stripe-standin/`) answers those calls and signs webhooks for tests, CI and the simulation.
+**Alternatives considered:** Accounts v2 (Stripe's docs: charges_enabled still needs v1, and v2 account events are thin events needing a second destination and another verification); one platform account taking every payment (rejected in the design); stripe-mock (no Checkout page, no webhooks, no state).
+**Trade-offs accepted:** v1 accounts may need moving to v2 one day. The stand-in is checked against the SDK's requests, not against Stripe itself; the run against Stripe's test mode is done by hand, once.
+**Revisit when:** Stripe retires v1 accounts for Connect, or the project goes live.
+
+
+## [2026-12-06] Payments: what the run against Stripe's test mode settled
+**Context:** The by-hand run of Phase 2 payments (`docs/TESTING.md`, "Stripe test mode, by hand") and the whole-branch review.
+**Choice:** (1) The API's floor for asking for payment stays at 50 cents (`MIN_CHARGE_CENTS`); totals under it are requested as before, without payment. Stripe's own minimum depends on the connected account's country (AED 2.00 for the United Arab Emirates), so a total above 50 cents can still be refused: the visitor is told "This business cannot take payment right now" and Stripe's words are only logged. (2) Accounts are still created with v1; the dashboard setting "Accounts v1 support" has to be on, and the deploy guide says so. (3) The webhook is not exempt from request limits: it has its own bucket (`stripe:<ip>`, 300 a minute) and a 256 KiB body limit, because unlimited unauthenticated calls each hashing a large body could tie up a 2-core server; a refused event is sent again by Stripe. This departs from the design, which left the webhook out of limits. (4) A hold whose session Stripe will not read is released by the sweep once past its time, so places never wait for ever and one such row cannot stop the sweep's round for every business.
+**Alternatives considered:** A per-country minimum table in the API (Stripe changes minimums and the table would go stale); a higher global floor (blocks cheap tours where Stripe accepts them); exempting the webhook from limits (rejected, as above).
+**Trade-offs accepted:** A business in a country with a higher minimum learns of it from refused bookings, not from a check when it connects. The sweep's release of an unreadable session means a payment that still turns up goes through the late-refund path.
+**Revisit when:** Stripe retires v1 accounts for Connect, or a business reports refused checkouts above 50 cents (then read the minimum from the account and refuse the price when a tour is saved).
+
+
+## [2026-12-08] Dashboard filters: in the address, days in the business's zone, no new index
+**Context:** Phase 2 filters (plan 2c): bookings by departure day, tour and payment state; questions by tour and day asked.
+**Choice:** The choice lives in the page's address (bookmarkable, sendable to staff) and is validated by the shared schemas; what the address names that is invalid is dropped by the page, never shown as an error, and refused with 400 by the API. A day means that day in the business's own time zone (`dayRange` in `slots/zone.ts`, both ends included). "No payment" is a booking with no payment row; an expired payment's booking is found by its cancelled status. The text search stays a separate POST and is not combined with the filters, because a name or an email does not belong in an address. No index was added: read with `EXPLAIN` on 60,000 bookings and 20,000 questions, the slowest filtered query took under 1 ms (see `docs/TESTING.md`, "Filters").
+**Alternatives considered:** Filters in component state (cannot be bookmarked); days as UTC dates (a departure at 01:00 on the 2nd in Dubai would be listed on the 1st); a combined search and filter (puts customers' names into addresses, logs and history); an index on questions by tour now (a write cost for a case that takes 0.9 ms).
+**Trade-offs accepted:** A questions list narrowed to a tour with no questions reads every question of every business (a sequential scan), which grows with the platform. A choice made twice within one rendering is lost, because each change builds on the address as last drawn; no person is quick enough to see it.
+**Revisit when:** the questions of all businesses reach hundreds of thousands (add `(tenantId, packageId, createdAt)` on questions), or the bookings list is read with a cold cache under load.
+

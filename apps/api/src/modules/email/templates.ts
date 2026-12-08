@@ -15,7 +15,7 @@ interface Business {
   timezone: string;
 }
 
-interface Booked {
+export interface Booked {
   reference: string;
   packageTitle: string;
   startsAt: Date;
@@ -125,24 +125,44 @@ export const bookingConfirmed = toCustomer(
   (name) => `Your booking with ${name} is confirmed.`,
 );
 
+export const bookingRefunded = toCustomer(
+  'Your booking was cancelled',
+  (name) =>
+    `Your booking with ${name} was cancelled. Your payment has been refunded in full; it may take a few days to reach your account.`,
+);
+
 export const bookingCancelled = toCustomer(
   'Your booking was cancelled',
   (name) => `Your booking with ${name} was cancelled. The places are no longer held for you.`,
 );
 
+// What a mail says about a booking.
+export function bookedOf(
+  booking: Pick<Booked, 'reference' | 'partySize' | 'totalCents' | 'currency'>,
+  slot: { startsAt: Date; package: { title: string } },
+): Booked {
+  const { reference, partySize, totalCents, currency } = booking;
+  const { startsAt, package: tour } = slot;
+  return { reference, packageTitle: tour.title, startsAt, partySize, totalCents, currency };
+}
+
+// A paid booking is confirmed already; a request waits for the business to answer.
 export function bookingForBusiness(
   business: Business,
   booking: Booked,
   customer: Customer,
   link: string,
+  paid = false,
 ): Mail {
   return {
     toEmail: business.contactEmail,
     replyTo: customer.email,
-    subject: `New booking request ${booking.reference}`,
+    subject: `${paid ? 'New paid booking' : 'New booking request'} ${booking.reference}`,
     // The link comes before what the visitor wrote, which may pretend to be anything.
     ...bodies([
-      'A new booking request is waiting for your answer.',
+      paid
+        ? 'A new booking has been paid and is confirmed.'
+        : 'A new booking request is waiting for your answer.',
       tourRows(business, booking),
       `Open it: ${link}`,
       [
@@ -151,6 +171,38 @@ export function bookingForBusiness(
         ['Phone', customer.phone],
         ['Notes', customer.notes],
       ],
+    ]),
+  };
+}
+
+export function paymentTooLate(business: Business, booking: Booked, customerEmail: string): Mail {
+  const date = when(booking.startsAt, business.timezone);
+  return {
+    toEmail: customerEmail,
+    replyTo: business.contactEmail,
+    subject: `Your payment was refunded ${booking.reference}`,
+    ...bodies([
+      `Your payment for ${booking.packageTitle} on ${date} arrived after your hold ran out. It has been refunded in full; the date was not booked.`,
+      `Reply to reach ${business.name}.`,
+    ]),
+  };
+}
+
+// The reason is Stripe's.
+export function refundFailed(
+  business: Business,
+  booking: Booked,
+  reason: string,
+  link: string,
+): Mail {
+  const amount = money(booking.totalCents, booking.currency);
+  return {
+    toEmail: business.contactEmail,
+    replyTo: null,
+    subject: `A refund failed for booking ${booking.reference}`,
+    ...bodies([
+      `A refund of ${amount} for booking ${booking.reference} failed: ${reason}. Open the booking to try again.`,
+      `Open it: ${link}`,
     ]),
   };
 }

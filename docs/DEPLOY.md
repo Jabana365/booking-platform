@@ -366,6 +366,73 @@ Until then everything works, and mail waits in the database; mail older than two
 3. `docker compose up -d --no-build api`. Mail of the last two days that is waiting goes out now.
 4. Make one booking with your own address, and see that it arrives.
 
+## 9. Turning photos on
+
+Until then tours have no photos, and the dashboard says photos are not set up.
+
+1. Create a Spaces bucket for photos, separate from the backups bucket, and turn on its CDN. Its
+   address is where browsers read photos.
+2. In the bucket's CORS settings, allow `PUT` from your site's origin, with the `Content-Type`
+   header, and nothing else.
+3. Create a key limited to that bucket, with read and write. Never the backup key: the API faces the
+   internet, and the backup key can delete backups.
+4. On the server, in the editor, set `PHOTOS_ENDPOINT` (`https://<region>.digitaloceanspaces.com`),
+   `PHOTOS_REGION`, `PHOTOS_BUCKET`, `PHOTOS_KEY` and `PHOTOS_SECRET` of that key, and
+   `MEDIA_BASE_URL`, the CDN address (`https://<photos bucket>.<region>.cdn.digitaloceanspaces.com`).
+   Then start the API and the web server again, so that both read them:
+
+```bash
+cd /opt/booking-platform && nano .env   # set the photo settings
+docker compose up -d --wait --no-build api web
+curl -fsS https://example.com/api/ready
+```
+
+5. Add a photo to a tour, and see it on the tour's public page.
+
+## 10. Turning payments on
+
+Until then every business takes booking requests, which it confirms by hand. With payments on, a
+business that connects its own Stripe account has visitors pay when they book; one that does not
+goes on taking requests. Test mode only: the API refuses a live key.
+
+1. In Stripe, in test mode, copy the secret key (`sk_test_...`) from the API keys page.
+2. Turn on Connect for that account. Businesses connect their own Standard accounts from their
+   settings, and are paid into them directly.
+3. Add a webhook endpoint at `https://example.com/api/stripe/webhook` that listens to events on
+   **connected accounts**, and choose these five: `account.updated`, `checkout.session.completed`,
+   `checkout.session.expired`, `refund.updated` and `refund.failed`. Copy its signing secret
+   (`whsec_...`).
+4. On the server, in the editor, set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and
+   `PLATFORM_FEE_BPS`, the platform's share of each payment in hundredths of a percent (`250` is
+   2.5%; `0` takes nothing). Leave `STRIPE_API_URL` empty: it is for the stand-in that tests use.
+   Then start the API and the web server again, so that both read them:
+
+```bash
+cd /opt/booking-platform && nano .env   # set the payment settings
+docker compose up -d --wait --no-build api web
+curl -fsS https://example.com/api/ready
+```
+
+5. As a business owner, connect Stripe from the settings, and finish Stripe's onboarding with its
+   test details. Book a tour on the public page, and pay with the card `4242 4242 4242 4242`. The
+   booking shows as paid in the dashboard; cancel it, and it shows as refunded.
+
+Three things that went wrong the first time, with Stripe's own test mode (see
+[TESTING.md](TESTING.md#stripe-test-mode-by-hand)):
+
+- **Stripe may refuse to create the account.** The API creates Connect accounts with Stripe's v1
+  call. A Stripe account answers it only after "Accounts v1 support" is switched on in its dashboard,
+  and the setting can take minutes to apply. Until then connecting fails with Stripe's own message.
+- **The key, the webhook and the CLI must come from the same sandbox.** The secret key
+  (`STRIPE_SECRET_KEY`), the webhook endpoint's signing secret (`STRIPE_WEBHOOK_SECRET`) and, when
+  testing on a computer, the account the Stripe CLI is signed in to (`stripe listen`) have to be one
+  and the same sandbox. With a key from one and a secret from another, events do not verify, or
+  arrive for accounts the site does not know and are only logged.
+- **Stripe's minimum charge depends on the business's country.** A price that is under it makes
+  Stripe refuse the checkout, for example AED 2.00 (about $0.54) for a business in the United Arab
+  Emirates. The API asks for payment from 50 cents up, so a business in such a country has to charge
+  more; its visitors are told that the business cannot take payment right now.
+
 ## Not covered yet
 
 Nothing alerts you when a backup or the site fails: look at `/home/deploy/backup.log` and open the

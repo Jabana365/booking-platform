@@ -5,6 +5,8 @@ import type { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
 import { createLimiter, LimiterUnavailable } from './limiter.js';
 
+const STRIPE_PER_MIN = 300;
+
 type Count = (request: FastifyRequest, reply: FastifyReply, id: string) => Promise<void>;
 
 declare module 'fastify' {
@@ -76,6 +78,13 @@ export async function registerLimits(app: FastifyInstance, env: Env, redis: Redi
     // The container's own health checks must never be refused.
     if (url === '/api/health' || url === '/api/ready') return;
     const ip = countedAs(request.ip);
+    // Stripe sends from a few addresses, many events at a time, and sends a refused one again
+    // later: it is counted apart from visitors, generously. Still counted, because anybody can
+    // call the address, and checking a signature costs a hash of the whole body.
+    if (url === '/api/stripe/webhook') {
+      await count(request, reply, `stripe:${ip}`, STRIPE_PER_MIN);
+      return;
+    }
     await count(request, reply, `ip:${ip}`, env.RATE_LIMIT_IP_PER_MIN);
     if (config.limit === 'public-write') {
       await count(request, reply, `write:${ip}`, env.RATE_LIMIT_BOOKING_PER_MIN);

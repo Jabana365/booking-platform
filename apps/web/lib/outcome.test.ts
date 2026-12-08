@@ -9,6 +9,7 @@ describe('what to say when a booking request fails', () => {
     [api(409, 'Not enough places left'), 'choose-again', /places have just been taken/],
     [api(404, 'Slot not found'), 'choose-again', /no longer open/],
     [api(409, 'This slot is busy, please try again'), 'retry', /booking this time right now/],
+    [api(409, 'This business cannot take payment right now'), 'ask', /cannot take payment/],
     [api(503), 'retry', /busy/],
     [api(429), 'retry', /Wait a minute/],
     [api(400, 'body.notes: too long'), 'retry', /Check your details/],

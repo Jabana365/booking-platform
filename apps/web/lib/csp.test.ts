@@ -38,4 +38,29 @@ describe('contentSecurityPolicy', () => {
     expect(dev['style-src']).toBe("'self' 'unsafe-inline'");
     expect(dev['connect-src']).toBe("'self' ws:");
   });
+
+  it('allows the photo addresses, and nothing else new', () => {
+    const plain = directives(contentSecurityPolicy('abc', false));
+    const photos = directives(
+      contentSecurityPolicy('abc', false, {
+        media: 'https://media.example.com/photos',
+        upload: 'https://ams3.digitaloceanspaces.com',
+      }),
+    );
+
+    expect(photos).toEqual({
+      ...plain,
+      'img-src': "'self' data: https://media.example.com",
+      'connect-src': "'self' https://ams3.digitaloceanspaces.com",
+    });
+  });
+
+  it('ignores a photo address that is not http or https', () => {
+    const photos = contentSecurityPolicy('abc', false, {
+      media: "javascript:alert(1); script-src 'unsafe-inline'",
+      upload: 'not an address',
+    });
+
+    expect(photos).toBe(contentSecurityPolicy('abc', false));
+  });
 });

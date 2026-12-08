@@ -70,6 +70,7 @@ export default async function BookPage({ params, searchParams }: Props) {
           partySize={party}
           backHref={withQuery(path, picked)}
           askHref={withQuery(`${home}/ask`, { tour: tour.slug })}
+          paysOnline={business.paysOnline}
         />
       </div>
     </div>

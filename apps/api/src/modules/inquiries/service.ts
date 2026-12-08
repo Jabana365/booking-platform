@@ -14,6 +14,8 @@ import { inquiryForBusiness, questionsWaiting } from '../email/templates.js';
 import { PackageRepository } from '../packages/repository.js';
 import { packageNotFound } from '../packages/service.js';
 import { LostRace, retryOnLostRace } from '../slots/race.js';
+import { dayRange } from '../slots/zone.js';
+import { StaffRepository } from '../staff/repository.js';
 import { isDuplicate } from '../tenants/repository.js';
 import { InquiryRepository, type InquiryRecord } from './repository.js';
 
@@ -112,11 +114,16 @@ export function createInquiryService(prisma: PrismaClient, context: TenantContex
   const repository = new InquiryRepository(prisma, context);
 
   return {
-    async list({ status, cursor, limit }: z.infer<typeof listInquiriesQuerySchema>) {
+    async list({ status, from, to, packageId, cursor, limit }: z.infer<typeof listInquiriesQuerySchema>) {
       // Looked up within the tenant, so that another tenant's id says nothing about its rows.
       const after = cursor === undefined ? undefined : await repository.findPosition(cursor);
       if (after === null) throw failure(400, 'Unknown cursor');
-      const rows = await repository.list({ status, after, take: limit + 1 });
+      // Days are the business's own, so its time zone is read only when a day is asked for.
+      const asked =
+        from === undefined && to === undefined
+          ? undefined
+          : dayRange({ from, to }, (await new StaffRepository(prisma, context).findTenant()).timezone);
+      const rows = await repository.list({ status, asked, packageId, after, take: limit + 1 });
       const inquiries = rows.slice(0, limit).map(toInquiryDto);
       return { inquiries, nextCursor: rows.length > limit ? (inquiries.at(-1)?.id ?? null) : null };
     },
