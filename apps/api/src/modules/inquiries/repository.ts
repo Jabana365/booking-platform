@@ -55,10 +55,15 @@ export class InquiryRepository {
 
   list({
     status,
+    asked,
+    packageId,
     after,
     take,
   }: {
     status?: $Enums.InquiryStatus;
+    // The instants the question was asked in: `gte` included, `lt` not.
+    asked?: { gte?: Date; lt?: Date };
+    packageId?: string;
     after?: ListPosition;
     take: number;
   }) {
@@ -66,6 +71,8 @@ export class InquiryRepository {
       where: {
         tenantId: this.scope.tenantId,
         status,
+        ...(asked && { createdAt: asked }),
+        ...(packageId && { packageId }),
         ...(after && {
           OR: [
             { createdAt: { lt: after.createdAt } },

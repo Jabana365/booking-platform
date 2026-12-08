@@ -124,3 +124,21 @@ describe('the bookings list filters', () => {
     expect(dayParamSchema.safeParse('2030-02-30').success).toBe(false);
   });
 });
+
+describe('the questions list filters', () => {
+  it('takes a day range and a tour', () => {
+    const query = { from: '2030-01-02', to: '2030-01-03', packageId: id };
+
+    expect(listInquiriesQuerySchema.parse(query)).toEqual({ ...query, limit: 25 });
+  });
+
+  it.each([
+    { from: '2030-01-03', to: '2030-01-02' },
+    { from: '2030-02-30' },
+    { packageId: 'not-a-uuid' },
+    { payment: 'PAID' },
+  ])('refuses %j', (query) => {
+    expect(listInquiriesQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
+

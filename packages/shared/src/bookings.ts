@@ -72,10 +72,15 @@ export const listBookingsQuerySchema = z
   })
   .refine(inOrder, notInOrder);
 
-export const listInquiriesQuerySchema = z.strictObject({
-  status: inquiryStatusSchema.optional(),
-  ...page,
-});
+export const listInquiriesQuerySchema = z
+  .strictObject({
+    status: inquiryStatusSchema.optional(),
+    // The days the question was asked on, both included.
+    ...days,
+    packageId: z.uuid().optional(),
+    ...page,
+  })
+  .refine(inOrder, notInOrder);
 
 export interface BookingConfirmationDto {
   reference: string;
