@@ -566,3 +566,12 @@ Known limitations that are accepted for now.
 **Alternatives considered:** A per-country minimum table in the API (Stripe changes minimums and the table would go stale); a higher global floor (blocks cheap tours where Stripe accepts them); exempting the webhook from limits (rejected, as above).
 **Trade-offs accepted:** A business in a country with a higher minimum learns of it from refused bookings, not from a check when it connects. The sweep's release of an unreadable session means a payment that still turns up goes through the late-refund path.
 **Revisit when:** Stripe retires v1 accounts for Connect, or a business reports refused checkouts above 50 cents (then read the minimum from the account and refuse the price when a tour is saved).
+
+
+## [2026-12-08] Dashboard filters: in the address, days in the business's zone, no new index
+**Context:** Phase 2 filters (plan 2c): bookings by departure day, tour and payment state; questions by tour and day asked.
+**Choice:** The choice lives in the page's address (bookmarkable, sendable to staff) and is validated by the shared schemas; what the address names that is invalid is dropped by the page, never shown as an error, and refused with 400 by the API. A day means that day in the business's own time zone (`dayRange` in `slots/zone.ts`, both ends included). "No payment" is a booking with no payment row; an expired payment's booking is found by its cancelled status. The text search stays a separate POST and is not combined with the filters, because a name or an email does not belong in an address. No index was added: read with `EXPLAIN` on 60,000 bookings and 20,000 questions, the slowest filtered query took under 1 ms (see `docs/TESTING.md`, "Filters").
+**Alternatives considered:** Filters in component state (cannot be bookmarked); days as UTC dates (a departure at 01:00 on the 2nd in Dubai would be listed on the 1st); a combined search and filter (puts customers' names into addresses, logs and history); an index on questions by tour now (a write cost for a case that takes 0.9 ms).
+**Trade-offs accepted:** A questions list narrowed to a tour with no questions reads every question of every business (a sequential scan), which grows with the platform. A choice made twice within one rendering is lost, because each change builds on the address as last drawn; no person is quick enough to see it.
+**Revisit when:** the questions of all businesses reach hundreds of thousands (add `(tenantId, packageId, createdAt)` on questions), or the bookings list is read with a cold cache under load.
+

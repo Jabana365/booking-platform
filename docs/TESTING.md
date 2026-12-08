@@ -161,6 +161,31 @@ accepting it, and two businesses at once. The first two are covered against the 
   take payment right now. Please ask the business." with a link to ask. The API's floor stays at
   50 cents; a business in a country with a higher minimum has to charge more.
 
+## Filters
+
+The bookings and questions lists can be narrowed by day, tour and payment state (see `docs/superpowers/plans/2026-12-08-phase-2-filters.md`). They are tested in three places: the API's integration tests (`booking-filters.test.ts`, `inquiry-filters.test.ts`: the day edges in a business's own time zone, a tour that is not the business's, paging with a filter, the five payment states, and another business seeing none of it), the unit tests of what an address may say (`lib/filters.test.ts`), and three browser journeys in `apps/web/e2e/dashboard.spec.ts`. All 48 journeys passed on a throwaway stack with the stand-ins on 2026-12-08.
+
+**Query plans.** The design asks that the filters are served by the existing indexes where they reach. They were read on 2026-12-08 in a throwaway PostgreSQL 16.16 database made for the purpose (Apple M5, the test container, then dropped): 21 businesses, 60,000 bookings (50,000 of them one business's, 36,000 with a payment), 84,000 dates and 20,000 questions, `ANALYZE` run. The queries are the ones Prisma sends for the business with 50,000 bookings, read with `EXPLAIN (ANALYZE, BUFFERS)`, one page of 26 each, warm cache:
+
+| List and filter | Execution | How it is read |
+|---|---|---|
+| Bookings, nothing asked | 0.24 ms | `Booking_tenantId_createdAt_idx`, backwards |
+| status | 0.12 ms | `Booking_tenantId_status_createdAt_idx`, backwards |
+| payment: none | 0.10 ms | the same index, each row checked against `Payment_bookingId_key` |
+| payment: paid | 0.48 ms | the same, 135 rows read for 26 |
+| departing in one week | 0.94 ms | the same, 139 rows read, each checked against its date |
+| one tour (100 dates, 1,200 bookings) | 0.99 ms | the tour's dates by `Slot_tenantId_packageId_startsAt_key`, their bookings by `Booking_tenantId_slotId_idx`, top 26 |
+| tour, one week | 0.36 ms | as above, 24 of the 100 dates |
+| tour, payment and one week | 0.54 ms | as above, then the payments |
+| status, tour, payment and one week | 0.29 ms | as above |
+| Questions, nothing asked | 0.05 ms | `Inquiry_tenantId_createdAt_idx`, backwards |
+| asked in one month, or on one day | 0.03 ms | the same |
+| tour with 500 questions | 0.09 ms | the same, until 26 match |
+| tour with none | 0.90 ms | a sequential scan of all 20,000 questions |
+| tour and one month, with or without status | 0.07 to 0.12 ms | the status or date index, then the tour |
+
+No index was added: the slowest query is under 1 ms. The one the indexes do not reach is a questions list narrowed to a tour that has no questions, which reads every question of every business; at this size that is 0.9 ms, and it grows with the number of questions on the platform, not with the business's own. An index on `(tenantId, packageId, createdAt)` would fix it. Whether the page is fast with a cold cache, or while others write, was not measured.
+
 ## What differs from a real server
 
 - No swap file: the container may use swap of Docker's virtual machine instead.
