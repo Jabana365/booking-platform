@@ -10,6 +10,33 @@ single 2 vCPU / 4 GB DigitalOcean VPS.
 > This repository is built in public, one phase at a time. Each phase is a reviewable group of
 > commits, tagged and written up in the [Build log](#build-log) below.
 
+## Screenshots
+
+Taken on 2026-12-09 from a throwaway local stack with a made-up business, Saffron Dunes Desert Tours:
+sample customers, a stand-in for Stripe, and tour pictures drawn for the purpose. Nothing here is real
+data.
+
+**The storefront** a business's customers see at `/t/<slug>`, with each tour's cover photo.
+
+![The storefront: three tours with cover photos, prices and a button to see dates](docs/screenshots/storefront.png)
+
+**A tour page**: the gallery, a calendar of dates, the times with places left, and the total.
+
+![A tour page with a gallery, a calendar, a chosen time and the total price](docs/screenshots/tour-booking.png)
+
+**The bookings list** in the business's dashboard, narrowed to paid bookings, with one booking open
+and its payment shown.
+
+![The dashboard's bookings list filtered to paid bookings, with one booking open](docs/screenshots/dashboard-bookings.png)
+
+**Tour photos** are added, described, reordered and removed from the dashboard.
+
+![The dashboard's tour page with its photos, their descriptions and buttons to move or remove them](docs/screenshots/dashboard-tour-photos.png)
+
+**On a phone**, the same tour page:
+
+<img src="docs/screenshots/storefront-phone.png" alt="The tour page on a phone: gallery, price and description" width="260">
+
 ## What it demonstrates
 
 - **Multi-tenant isolation:** `tenant_id` is enforced in the query layer and never trusted from client input.
