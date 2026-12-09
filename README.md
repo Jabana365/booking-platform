@@ -155,12 +155,13 @@ argue from in [`docs/superpowers/specs/2026-12-05-phase-2-design.md`](docs/super
 | `pnpm --filter web e2e`, on a throwaway stack with the stand-ins | 48 journeys passed (24 on a phone and 24 on a desktop browser), the filter journeys included |
 | `EXPLAIN (ANALYZE)` of the filtered lists on 60,000 bookings and 20,000 questions | slowest filtered query under 1 ms; no index added ([the table](docs/TESTING.md#filters)) |
 
-The simulated server was last run in full on 2026-12-05, after the payments and before the fixes and
-the filters that followed. That run was split in two, because the first journeys step lacked a
-browser path and the rest was run again on the same server: 44 and 44 checks, 0 failed, 42
-journeys over `https`, and in the load test a read p95 of 114 ms and a write p95 of 19 ms, against
-targets of 300 ms and 600 ms. An earlier run, after the photos, passed 84 checks. Neither was
-repeated on the final commit.
+The simulated server ran in full on 2026-12-08, on the merged Phase 2 commit `d83358b`:
+`node ops/sim/run.mjs all` passed 85 checks with 0 failed and 0 steps not run, including 48 browser
+journeys over `https`, the load test of the [section below](#load-test-results) (read p95 113 ms
+against a target of 300 ms, write p95 19 ms against 600 ms, no failed request), an encrypted backup
+and a real restore, a rollback of a release that never answers, and four failure drills. The read
+p95 was 60 ms in the Phase 1 run; the load test now also gives every tour photos, but the rise was
+not investigated.
 
 Payments were also tried once by hand against Stripe's own test mode on 2026-12-06 ([what was done
 and what it showed](docs/TESTING.md#stripe-test-mode-by-hand)). It found three things the stand-in
@@ -197,20 +198,19 @@ it is covered by a test against the stand-in.
   (0.9 ms at 20,000). The index that would fix it is named in `decisions.md`.
 - The sweep that releases an unpaid hold, a payment arriving after its hold was released, and a
   refund that Stripe fails were never run against Stripe, only against the stand-in.
-- The simulated server was not rerun after the last payment fixes and the filters (see above).
 
 ## Load-test results
 
 Measured on a **simulated server**, not a rented one: a Docker container held to 2 processors and
 4 GB on an Apple M5 (10 cores, 16 GB, on battery), with k6 on the same computer outside those two.
 `ops/k6/booking-1000.js`, 1,000 virtual users with think time, 2 minutes up and 5 held, over `https`,
-on 2026-12-04. 74,916 requests in 445 s (168 a second, the ramp included).
+on 2026-12-08, on the Phase 2 commit. 74,989 requests in 446 s (168 a second, the ramp included).
 
 | | p95 | p99 | target (p95) |
 |---|---|---|---|
-| reads (pages and catalog) | 60 ms | 107 ms | under 300 ms |
-| writes (bookings and questions) | 17 ms | 153 ms | under 600 ms |
-| dashboard | 36 ms | 68 ms | |
+| reads (pages and catalog) | 113 ms | 192 ms | under 300 ms |
+| writes (bookings and questions) | 19 ms | 129 ms | under 600 ms |
+| dashboard | 50 ms | 86 ms | |
 
 No request failed (target: under 0.1%). Of 50 visitors rushing the last 20 places of one date,
 exactly 20 booked. A rented server's processors are slower, so these figures say nothing about how

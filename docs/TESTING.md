@@ -55,13 +55,13 @@ cannot drift apart unnoticed.
 
 ## What it checks
 
-82 checks in all.
+85 checks in all.
 
 | Step | Checks | What they cover |
 |---|---|---|
 | up | 5 | The server boots with 2 processors and 4 GB |
-| setup | 21 | Server setup, firewall, key-only SSH, first release, first sign-in, `https` with HSTS, `Secure` `HttpOnly` `SameSite=Strict` cookies |
-| load | 12 | The load test's targets, no container restarted or killed for memory, usual limits back, test data wiped |
+| setup | 23 | Server setup, firewall, key-only SSH, first release, first sign-in, `https` with HSTS, `Secure` `HttpOnly` `SameSite=Strict` cookies |
+| load | 13 | The load test's targets, no container restarted or killed for memory, usual limits back, test data wiped |
 | journeys | 4 | The browser journeys over `https` |
 | backups | 13 | One encrypted backup, restore check on the computer, a backup made by cron, a real restore with the same row counts |
 | releases | 11 | A release that never answers is given up and rolled back; a good one is deployed; no row lost |
@@ -70,8 +70,9 @@ cannot drift apart unnoticed.
 
 ## Results
 
-One run of all steps from nothing on 2026-12-04, deploying commit `3e95332` with the simulation as it
-is committed after it: **82 checks, 0 failed**, in 15 minutes.
+One run of all steps from nothing on 2026-12-08, deploying commit `d83358b` (Phase 2, as merged), with
+the simulation as committed there: **85 checks, 0 failed**, in 16 minutes. The run of 2026-12-04, on the
+Phase 1 commit `3e95332`, had 82 checks and no failure.
 
 Machine: Apple M5 (10 cores, 16 GB), macOS, Docker 29.10.1, on battery. The server was a container
 held to 2 of those processors and 4 GB; k6 ran on the same computer, outside them.
@@ -79,25 +80,25 @@ held to 2 of those processors and 4 GB; k6 ran on the same computer, outside the
 ### Load
 
 `ops/k6/booking-1000.js`: 1,000 virtual users with think time, 2 minutes up and 5 held, over `https`.
-74,916 requests in 445 s (168 a second, the ramp included).
+74,989 requests in 446 s (168 a second, the ramp included).
 
 | | p95 | p99 | target (p95) |
 |---|---|---|---|
-| reads (pages and catalog) | 60 ms | 107 ms | under 300 ms |
-| writes (bookings and questions) | 17 ms | 153 ms | under 600 ms |
-| dashboard | 36 ms | 68 ms | |
+| reads (pages and catalog) | 113 ms | 192 ms | under 300 ms |
+| writes (bookings and questions) | 19 ms | 129 ms | under 600 ms |
+| dashboard | 50 ms | 86 ms | |
 
 No request failed. Of 50 visitors rushing the last 20 places of one date, 20 booked and none gave up
-on a busy date. The server used 119% of its 200% of processor in the median sample and 150% at most,
-and 1,239 MiB of memory at most (90 samples, so short peaks may be higher).
+on a busy date. The server used 128% of its 200% of processor in the median sample and 160% at most,
+and 1,140 MiB of memory at most (90 samples, so short peaks may be higher).
 
 ### Journeys, backups, releases and failures
 
 | What | Result |
 |---|---|
-| Browser journeys over `https`, phone and desktop | 22 of 22 passed |
-| Encrypted backup of the test data | 56,546 bytes; restored with the same row counts |
-| A release whose API never answers | given up after 64 s; going back took 27 s; no row changed |
+| Browser journeys over `https`, phone and desktop | 48 of 48 passed |
+| Encrypted backup of the test data | 104,742 bytes; restored with the same row counts |
+| A release whose API never answers | given up after 65 s; going back took 27 s; no row changed |
 | Server container restarted | site ready again after 3 s, the restart included, with no command run on it |
 
 ### The target that was first missed
